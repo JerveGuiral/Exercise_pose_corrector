@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "Posture Corrector",
+    "slug": "posture-corrector",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F4F7FA",
+    "ios": {
+      "bundleIdentifier": "com.example.posturecorrector",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSCameraUsageDescription": "Posture Corrector uses the camera to track your body and check your exercise form. Video stays on your phone.",
+        "NSMicrophoneUsageDescription": "Posture Corrector never records audio. The camera library asks for this permission description."
+      }
+    },
+    "android": {
+      "package": "com.example.posturecorrector",
+      "permissions": [
+        "android.permission.CAMERA"
+      ]
+    },
+    "plugins": []
+  }
+}

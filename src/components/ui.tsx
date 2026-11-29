@@ -1,0 +1,320 @@
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import React, { useEffect, useRef } from 'react';
+import { Animated, Easing, Modal, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
+
+import type { SessionRecord } from '../core/models';
+import { exerciseById } from '../core/exercises';
+import { formatDuration } from '../core/models';
+import { C, SHADOW, scoreColor, tabular } from '../theme';
+import { ExerciseIcon } from './ExerciseIcon';
+
+export function Caption({ children, color }: { children: React.ReactNode; color?: string }) {
+  return <Text style={[s.caption, color ? { color } : null]}>{String(children).toUpperCase()}</Text>;
+}
+
+/** Smooth 60fps fade + upward slide entrance for cards and sections. */
+export function FadeSlideIn({
+  children,
+  delay = 0,
+  style,
+}: {
+  children: React.ReactNode;
+  delay?: number;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const anim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(anim, {
+      toValue: 1,
+      duration: 300,
+      delay,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [anim, delay]);
+  const translateY = anim.interpolate({ inputRange: [0, 1], outputRange: [12, 0] });
+  return <Animated.View style={[style, { opacity: anim, transform: [{ translateY }] }]}>{children}</Animated.View>;
+}
+
+export function StatTile({
+  label,
+  value,
+  color,
+  bg,
+  icon,
+  small,
+}: {
+  label: string;
+  value: string;
+  color?: string;
+  bg?: string;
+  icon?: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
+  small?: boolean;
+}) {
+  return (
+    <View style={[s.stat, small && s.statSmall, bg ? { backgroundColor: bg } : null]}>
+      <View style={s.statHead}>
+        {icon && <MaterialCommunityIcons name={icon} size={small ? 13 : 14} color={color ?? C.muted} />}
+        <Caption color={color && small ? color : undefined}>{label}</Caption>
+      </View>
+      <Text style={[small ? s.statValueSmall : s.statValue, tabular, color ? { color } : null]} numberOfLines={1} adjustsFontSizeToFit>
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+export type ConfirmAction = {
+  label: string;
+  variant?: 'primary' | 'outline' | 'danger';
+  onPress: () => void;
+};
+
+/** Clean, elevated dialog with spring entrance replacing plain OS alerts. */
+export function ConfirmModal({
+  visible,
+  icon = 'help-circle-outline',
+  iconColor = C.accent,
+  iconBg = C.accentSoft,
+  title,
+  message,
+  actions,
+  onClose,
+}: {
+  visible: boolean;
+  icon?: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
+  iconColor?: string;
+  iconBg?: string;
+  title: string;
+  message: string;
+  actions: ConfirmAction[];
+  onClose: () => void;
+}) {
+  const scale = useRef(new Animated.Value(0.9)).current;
+  useEffect(() => {
+    if (visible) {
+      scale.setValue(0.9);
+      Animated.spring(scale, { toValue: 1, friction: 6, tension: 130, useNativeDriver: true }).start();
+    }
+  }, [visible, scale]);
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable style={s.modalBackdrop} onPress={onClose}>
+        <Animated.View style={[s.modalCard, { transform: [{ scale }] }]}>
+          <Pressable style={{ width: '100%', alignItems: 'center', gap: 10 }} onPress={() => {}}>
+            <View style={[s.modalIcon, { backgroundColor: iconBg }]}>
+              <MaterialCommunityIcons name={icon} size={28} color={iconColor} />
+            </View>
+            <Text style={s.modalTitle}>{title}</Text>
+            <Text style={s.modalMsg}>{message}</Text>
+            <View style={s.modalActions}>
+              {actions.map((a) => {
+                const isDanger = a.variant === 'danger';
+                const isPrimary = a.variant === 'primary';
+                return (
+                  <Pressable
+                    key={a.label}
+                    onPress={a.onPress}
+                    accessibilityRole="button"
+                    style={({ pressed }) => [
+                      s.modalBtn,
+                      isPrimary ? s.modalBtnPrimary : isDanger ? s.modalBtnDanger : s.modalBtnOutline,
+                      pressed && { opacity: 0.85, transform: [{ scale: 0.97 }] },
+                    ]}
+                  >
+                    <Text style={[s.modalBtnText, { color: isPrimary || isDanger ? '#fff' : C.text }]}>{a.label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </Pressable>
+        </Animated.View>
+      </Pressable>
+    </Modal>
+  );
+}
+
+export function Card({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+  return <View style={[s.card, style]}>{children}</View>;
+}
+
+type ButtonProps = {
+  label?: string;
+  sublabel?: string;
+  icon?: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
+  onPress: () => void;
+  variant?: 'primary' | 'outline';
+  disabled?: boolean;
+  style?: StyleProp<ViewStyle>;
+  accessibilityLabel?: string;
+};
+
+export function Button({ label, sublabel, icon, onPress, variant = 'primary', disabled, style, accessibilityLabel }: ButtonProps) {
+  const primary = variant === 'primary';
+  const fg = primary ? C.accentInk : C.text;
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label ?? sublabel}
+      style={({ pressed }) => [
+        s.btn,
+        primary ? s.btnPrimary : s.btnOutline,
+        !label && sublabel && s.btnCompact,
+        !label && !sublabel && s.btnIcon,
+        (pressed || disabled) && { opacity: disabled ? 0.38 : 0.9, transform: disabled ? undefined : [{ scale: 0.965 }] },
+        style,
+      ]}
+    >
+      {sublabel && !label ? (
+        <View style={s.compactCol}>
+          {icon && <MaterialCommunityIcons name={icon} size={20} color={fg} />}
+          <Text style={[s.sublabel, { color: C.muted }]} numberOfLines={1}>
+            {sublabel}
+          </Text>
+        </View>
+      ) : (
+        <>
+          {icon && <MaterialCommunityIcons name={icon} size={20} color={fg} />}
+          {label && <Text style={[s.btnText, { color: fg }]}>{label}</Text>}
+        </>
+      )}
+    </Pressable>
+  );
+}
+
+export function Header({ title, onBack, right }: { title: string; onBack?: () => void; right?: React.ReactNode }) {
+  return (
+    <View style={s.header}>
+      {onBack && (
+        <Pressable
+          onPress={onBack}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          style={({ pressed }) => [s.backBtn, pressed && { opacity: 0.75, transform: [{ scale: 0.95 }] }]}
+        >
+          <MaterialCommunityIcons name="arrow-left" size={22} color={C.text} />
+        </Pressable>
+      )}
+      <Text style={s.headerTitle}>{title}</Text>
+      <View style={{ flex: 1 }} />
+      {right}
+    </View>
+  );
+}
+
+/** Bars for each rep's score (0–100), colored by quality. */
+export function RepBars({ scores, height = 40, max = 30 }: { scores: number[]; height?: number; max?: number }) {
+  const shown = scores.slice(-max);
+  return (
+    <View style={[s.bars, { height }]}>
+      {shown.map((v, i) => (
+        <View key={i} style={[s.bar, { height: Math.max(3, (height * v) / 100), backgroundColor: scoreColor(v) }]} />
+      ))}
+    </View>
+  );
+}
+
+/** Line chart of form scores over sessions, oldest on the left. */
+export function TrendChart({ scores, width, height = 140 }: { scores: number[]; width: number; height?: number }) {
+  if (scores.length < 2 || width <= 0) return null;
+  const left = 28, top = 8, bottom = 6;
+  const w = width - left - 8, h = height - top - bottom;
+  const pts = scores.map((v, i) => [left + (w * i) / (scores.length - 1), top + h * (1 - v / 100)] as const);
+  const line = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  const area = `${line} L${pts[pts.length - 1][0].toFixed(1)},${top + h} L${pts[0][0].toFixed(1)},${top + h} Z`;
+  const last = pts[pts.length - 1];
+  return (
+    <Svg width={width} height={height}>
+      {[0, 50, 100].map((v) => {
+        const y = top + h * (1 - v / 100);
+        return (
+          <React.Fragment key={v}>
+            <Line x1={left} x2={width} y1={y} y2={y} stroke={C.line} strokeWidth={1} />
+            <SvgText x={0} y={y + 4} fill={C.muted} fontSize={10}>
+              {v}
+            </SvgText>
+          </React.Fragment>
+        );
+      })}
+      <Path d={area} fill={C.accent} fillOpacity={0.15} />
+      <Path d={line} stroke={C.accent} strokeWidth={2.5} fill="none" strokeLinejoin="round" />
+      <Circle cx={last[0]} cy={last[1]} r={5} fill={scoreColor(scores[scores.length - 1])} />
+    </Svg>
+  );
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export function SessionRow({ record, onPress }: { record: SessionRecord; onPress?: () => void }) {
+  const e = exerciseById(record.exerciseId);
+  const amount =
+    e.kind === 'reps'
+      ? `${record.amount} reps`
+      : `${formatDuration(record.amount * 1000)} ${e.kind === 'hold' ? 'held' : 'tracked'}`;
+  const d = new Date(record.date);
+  const when = `${MONTHS[d.getMonth()]} ${d.getDate()}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      style={({ pressed }) => [s.row, pressed && onPress && { opacity: 0.9, transform: [{ scale: 0.985 }] }]}
+      accessibilityRole={onPress ? 'button' : undefined}
+    >
+      <View style={s.rowIcon}>
+        <ExerciseIcon id={e.id} size={23} color={C.accent} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={s.rowTitle}>{record.exerciseName}</Text>
+        <Text style={s.rowSub} numberOfLines={2}>
+          {when} · {amount}
+          {record.topFaults[0] ? ` · ${record.topFaults[0]}` : ''}
+        </Text>
+      </View>
+      <Text style={[s.rowScore, tabular, { color: scoreColor(record.score) }]}>{record.score ?? '–'}</Text>
+    </Pressable>
+  );
+}
+
+const s = StyleSheet.create({
+  caption: { fontSize: 11, letterSpacing: 1.1, fontWeight: '700', color: C.muted },
+  stat: { flex: 1, backgroundColor: C.panel, borderRadius: 16, borderWidth: 1, borderColor: C.line, paddingHorizontal: 12, paddingVertical: 12, gap: 4, ...SHADOW.sm },
+  statSmall: { backgroundColor: C.panel2, borderWidth: 1, borderColor: C.line, borderRadius: 13, paddingHorizontal: 9, paddingVertical: 8, ...SHADOW.sm },
+  statHead: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  statValue: { fontSize: 24, fontWeight: '800', color: C.text },
+  statValueSmall: { fontSize: 18, fontWeight: '800', color: C.text },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.48)', alignItems: 'center', justifyContent: 'center', padding: 24 },
+  modalCard: { width: '100%', maxWidth: 360, backgroundColor: C.panel, borderRadius: 24, borderWidth: 1, borderColor: C.line, padding: 22, alignItems: 'center', ...SHADOW.lg },
+  modalIcon: { width: 56, height: 56, borderRadius: 18, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
+  modalTitle: { color: C.text, fontSize: 20, fontWeight: '900', textAlign: 'center' },
+  modalMsg: { color: C.muted, fontSize: 14, lineHeight: 20, textAlign: 'center', marginBottom: 6 },
+  modalActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, width: '100%', marginTop: 4 },
+  modalBtn: { flex: 1, minWidth: 92, minHeight: 46, borderRadius: 13, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 },
+  modalBtnPrimary: { backgroundColor: C.accent, ...SHADOW.accent },
+  modalBtnDanger: { backgroundColor: C.bad },
+  modalBtnOutline: { backgroundColor: C.panel2, borderWidth: 1, borderColor: C.line },
+  modalBtnText: { fontSize: 14, fontWeight: '800' },
+  card: { backgroundColor: C.panel, borderRadius: 18, borderWidth: 1, borderColor: C.line, padding: 16, ...SHADOW.sm },
+  btn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 14, paddingHorizontal: 18, minHeight: 50 },
+  btnPrimary: { backgroundColor: C.accent, ...SHADOW.accent },
+  btnOutline: { borderWidth: 1, borderColor: C.line, backgroundColor: C.panel, ...SHADOW.sm },
+  btnIcon: { width: 50, paddingHorizontal: 0 },
+  btnCompact: { minWidth: 54, paddingHorizontal: 10, paddingVertical: 6 },
+  compactCol: { alignItems: 'center', justifyContent: 'center', gap: 2 },
+  sublabel: { color: C.muted, fontSize: 10, fontWeight: '700', letterSpacing: 0.2 },
+  btnText: { fontSize: 15, fontWeight: '700' },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12 },
+  backBtn: { width: 42, height: 42, borderRadius: 13, backgroundColor: C.panel, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center', ...SHADOW.sm },
+  headerTitle: { color: C.text, fontSize: 21, fontWeight: '800' },
+  bars: { flexDirection: 'row', alignItems: 'flex-end', gap: 3 },
+  bar: { flex: 1, maxWidth: 14, borderTopLeftRadius: 3, borderTopRightRadius: 3 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.panel, borderRadius: 16, borderWidth: 1, borderColor: C.line, padding: 12, marginBottom: 10, ...SHADOW.sm },
+  rowIcon: { width: 42, height: 42, borderRadius: 12, backgroundColor: C.accentSoft, alignItems: 'center', justifyContent: 'center' },
+  rowTitle: { color: C.text, fontWeight: '700', fontSize: 15 },
+  rowSub: { color: C.muted, fontSize: 12, marginTop: 2 },
+  rowScore: { fontSize: 22, fontWeight: '800' },
+});

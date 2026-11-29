@@ -1,0 +1,506 @@
+import type { AngleLabel, Exercise, Fault, ReadContext, Reading } from './exercises';
+import type { Pt } from './landmarks';
+import { type SessionRecord, type WorkoutSettings, formatDuration } from './models';
+
+export type Tone = 'info' | 'good' | 'bad';
+export type Signal = 'clean' | 'faulty' | 'partial' | 'setDone' | 'workoutDone';
+
+/** Frames a fault must persist before it counts, to ignore tracking jitter. */
+const FAULT_FRAMES = 4;
+const SMOOTHING = 0.5;
+
+/**
+ * Turns a stream of body keypoints into reps, holds, scores and coaching.
+ * Pure TypeScript with no React Native imports, so it is unit tested in Node.
+ */
+export class WorkoutEngine {
+  readonly exercise: Exercise;
+  readonly settings: WorkoutSettings;
+  onSpeak?: (message: string, force: boolean) => void;
+  onSignal?: (signal: Signal) => void;
+  readonly ctx: ReadContext = {};
+
+  // Session
+  counting = false;
+  resting = false;
+  finished = false;
+  reps = 0;
+  setReps = 0;
+  currentSet = 1;
+  partials = 0;
+  breaks = 0;
+  scores: number[] = [];
+  tally: Record<string, number> = {};
+  activeMs = 0;
+  holdMs = 0;
+  totalHoldMs = 0;
+  goodMs = 0;
+  badMs = 0;
+  bestStreakMs = 0;
+
+  // Live display
+  banner = 'Get into position';
+  tone: Tone = 'info';
+  rom = 0;
+  romHit = false;
+  points: Pt[] | null = null;
+  highlighted = new Set<number>();
+  activeFaults = new Set<string>();
+  labels: AngleLabel[] = [];
+  /** Increments on every change; used by React's useSyncExternalStore. */
+  version = 0;
+
+  // Rep state machine
+  private moving = false;
+  private reached = false;
+  private maxProg = 0;
+  private moveFrames = 0;
+  private restFrames = 0;
+  private lostFrames = 0;
+  private lastRepEndMs = -1e9;
+  private repFaults = new Set<string>();
+
+  // Timers
+  private clockMs = 0;
+  private restEndMs = 0;
+  private streakMs = 0;
+  private badStreakMs = 0;
+  private lastAlertMs = -1e9;
+  private lastCalloutSec = -1;
+  private saidGetReady = false;
+  private monitorDoneSaid = false;
+  private faultFrames: Record<string, number> = {};
+  private prev: Pt[] | null = null;
+  private listeners = new Set<() => void>();
+
+  constructor(exercise: Exercise, settings: WorkoutSettings) {
+    this.exercise = exercise;
+    this.settings = settings;
+  }
+
+  subscribe = (fn: () => void): (() => void) => {
+    this.listeners.add(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
+  };
+
+  getVersion = (): number => this.version;
+
+  private emit(): void {
+    this.version++;
+    this.listeners.forEach((fn) => fn());
+  }
+
+  // ---------------------------------------------------------------- getters
+
+  get target(): number {
+    const k = this.exercise.kind;
+    return k === 'reps' ? this.settings.targetReps : k === 'hold' ? this.settings.holdSeconds : this.settings.monitorMinutes;
+  }
+
+  get restSecondsLeft(): number {
+    return this.resting ? Math.max(0, Math.ceil((this.restEndMs - this.clockMs) / 1000)) : 0;
+  }
+
+  get averageScore(): number | null {
+    return this.scores.length ? Math.round(this.scores.reduce((a, b) => a + b, 0) / this.scores.length) : null;
+  }
+
+  get cleanReps(): number {
+    return this.scores.filter((s) => s >= 85).length;
+  }
+
+  get goodPercent(): number | null {
+    const t = this.goodMs + this.badMs;
+    return t < 1 ? null : Math.round((100 * this.goodMs) / t);
+  }
+
+  get hasProgress(): boolean {
+    return this.reps > 0 || this.holdMs > 1000 || this.totalHoldMs > 1000 || this.goodMs + this.badMs > 3000;
+  }
+
+  get bigNumber(): string {
+    switch (this.exercise.kind) {
+      case 'reps':
+        return String(this.setReps);
+      case 'hold':
+        return String(Math.floor(this.holdMs / 1000));
+      case 'monitor': {
+        const g = this.goodPercent;
+        return g === null ? '–' : String(g);
+      }
+    }
+  }
+
+  get bigLabel(): string {
+    return this.exercise.kind === 'reps' ? 'reps' : this.exercise.kind === 'hold' ? 'sec' : '% good';
+  }
+
+  get setProgress(): string {
+    switch (this.exercise.kind) {
+      case 'reps':
+        return `${this.setReps} / ${this.settings.targetReps}`;
+      case 'hold':
+        return `${Math.floor(this.holdMs / 1000)} / ${this.settings.holdSeconds}s`;
+      case 'monitor':
+        return `${formatDuration(this.goodMs + this.badMs)} / ${this.settings.monitorMinutes}:00`;
+    }
+  }
+
+  /** Fault labels, most frequent first. */
+  get topFaults(): string[] {
+    return Object.entries(this.tally)
+      .filter(([, n]) => n > 0)
+      .sort((a, b) => b[1] - a[1])
+      .map(([id]) => this.exercise.faults[id] ?? id);
+  }
+
+  // ---------------------------------------------------------------- actions
+
+  start(): void {
+    if (this.finished) return;
+    this.counting = true;
+    this.moving = false;
+    this.emit();
+  }
+
+  pause(): void {
+    this.counting = false;
+    this.moving = false;
+    this.reached = false;
+    this.maxProg = 0;
+    this.moveFrames = 0;
+    this.restFrames = 0;
+    this.repFaults.clear();
+    this.setBanner('Paused', 'info');
+    this.emit();
+  }
+
+  calibratePosture(): void {
+    const r = this.ctx.lastFrontRatio;
+    if (r === undefined) {
+      this.setBanner('Face the camera with your head and shoulders visible, then calibrate', 'info');
+    } else {
+      this.ctx.postureBaseline = r;
+      this.setBanner('Calibrated. This is your good posture', 'good');
+      this.speak('Calibrated', true);
+    }
+    this.emit();
+  }
+
+  reset(): void {
+    this.counting = false;
+    this.resting = false;
+    this.finished = false;
+    this.reps = this.setReps = this.partials = this.breaks = 0;
+    this.currentSet = 1;
+    this.scores = [];
+    this.tally = {};
+    this.activeMs = this.holdMs = this.totalHoldMs = this.goodMs = this.badMs = this.bestStreakMs = 0;
+    this.moving = this.reached = false;
+    this.maxProg = this.streakMs = this.badStreakMs = 0;
+    this.moveFrames = this.restFrames = this.lostFrames = 0;
+    this.lastRepEndMs = -1e9;
+    this.repFaults.clear();
+    this.faultFrames = {};
+    this.lastCalloutSec = -1;
+    this.monitorDoneSaid = false;
+    this.setBanner('Tap Start when you are in position', 'info');
+    this.emit();
+  }
+
+  skipRest(): void {
+    if (!this.resting) return;
+    this.restEndMs = this.clockMs;
+    this.tickRest();
+    this.emit();
+  }
+
+  toRecord(now: Date = new Date()): SessionRecord {
+    const k = this.exercise.kind;
+    const amount =
+      k === 'reps'
+        ? this.reps
+        : k === 'hold'
+          ? Math.round((this.totalHoldMs + this.holdMs) / 1000)
+          : Math.round((this.goodMs + this.badMs) / 1000);
+    return {
+      id: `${now.getTime()}-${this.exercise.id}`,
+      date: now.toISOString(),
+      exerciseId: this.exercise.id,
+      exerciseName: this.exercise.name,
+      score: k === 'reps' ? this.averageScore : this.goodPercent,
+      amount,
+      durationMs: Math.round(this.activeMs),
+      sets: this.currentSet,
+      topFaults: this.topFaults.slice(0, 3),
+      repScores: [...this.scores],
+      tally: { ...this.tally },
+    };
+  }
+
+  /** Feed one camera frame. `raw` is null when no person was found. */
+  process(raw: Pt[] | null, dtMs: number): void {
+    const dt = Math.max(0, Math.min(250, dtMs));
+    this.clockMs += dt;
+    if (this.counting && !this.resting) this.activeMs += dt;
+    if (this.resting) this.tickRest();
+
+    this.highlighted = new Set();
+    this.activeFaults = new Set();
+    this.labels = [];
+
+    if (!raw) {
+      this.prev = null;
+      this.points = null;
+      this.lostFrames++;
+      if (this.lostFrames >= 5) {
+        this.moving = false;
+        this.reached = false;
+        this.maxProg = 0;
+        this.moveFrames = 0;
+        this.restFrames = 0;
+      }
+      if (!this.resting) this.setBanner('No one detected. Step into the frame', 'info');
+      this.emit();
+      return;
+    }
+
+    this.lostFrames = 0;
+    const p = this.smooth(raw);
+    this.points = p;
+    const r = this.exercise.read(p, this.ctx);
+    if (r.need) {
+      this.faultFrames = {};
+      this.moveFrames = 0;
+      this.restFrames = 0;
+      if (!this.resting) this.setBanner(r.need, 'info');
+      this.emit();
+      return;
+    }
+
+    this.labels = r.labels;
+    const active = this.persist(r.faults);
+    for (const f of active) {
+      f.joints.forEach((j) => this.highlighted.add(j));
+      this.activeFaults.add(f.id);
+    }
+
+    if (!this.resting) {
+      if (active.length) {
+        this.setBanner(active[0].msg, 'bad');
+        if (this.counting && this.exercise.kind !== 'monitor') this.speak(active[0].msg);
+      } else if (!this.counting) {
+        this.setBanner('Ready. Tap Start', 'info');
+      }
+      if (this.exercise.kind === 'reps') this.stepReps(r, active);
+      else if (this.exercise.kind === 'hold') this.stepHold(active, dt);
+      else this.stepMonitor(active, dt);
+    }
+    this.emit();
+  }
+
+  // ---------------------------------------------------------------- internals
+
+  private smooth(raw: Pt[]): Pt[] {
+    const prev = this.prev;
+    if (!prev || prev.length !== raw.length) return (this.prev = raw);
+    const out = raw.map((q, i) => {
+      const o = prev[i];
+      // Don't drag a point toward a position it never had (low-confidence jumps).
+      if (o.v < 0.1) return q;
+      return { x: o.x + SMOOTHING * (q.x - o.x), y: o.y + SMOOTHING * (q.y - o.y), v: q.v };
+    });
+    return (this.prev = out);
+  }
+
+  private persist(faults: Fault[]): Fault[] {
+    const ids = new Set(faults.map((f) => f.id));
+    for (const k of Object.keys(this.faultFrames)) if (!ids.has(k)) this.faultFrames[k] = 0;
+    for (const id of ids) this.faultFrames[id] = (this.faultFrames[id] ?? 0) + 1;
+    return faults.filter((f) => (this.faultFrames[f.id] ?? 0) >= FAULT_FRAMES);
+  }
+
+  private stepReps(r: Reading, active: Fault[]): void {
+    const e = this.exercise;
+    const isRest = e.isRest ?? (() => true);
+    const isActive = e.isActive ?? (() => false);
+    this.rom = e.progress ? e.progress(r.metric) : 0;
+    this.romHit = isActive(r.metric);
+    if (!this.counting) return;
+
+    if (!this.moving) {
+      this.restFrames = 0;
+      const cooledDown = this.clockMs - this.lastRepEndMs > 350;
+      if (cooledDown && !isRest(r.metric) && this.rom > 0.22) {
+        this.moveFrames++;
+        if (this.moveFrames >= 2) {
+          this.moving = true;
+          this.reached = false;
+          this.maxProg = this.rom;
+          this.moveFrames = 0;
+          this.repFaults.clear();
+        }
+      } else {
+        this.moveFrames = 0;
+        if (!active.length) {
+          this.setBanner(r.downCue ? `Ready · ${r.downCue}` : 'Ready', 'info');
+        }
+      }
+      return;
+    }
+
+    this.maxProg = Math.max(this.maxProg, this.rom);
+    if (isActive(r.metric)) this.reached = true;
+    active.forEach((f) => this.repFaults.add(f.id));
+    if (!active.length) {
+      this.setBanner(this.reached ? r.upCue || 'Back to start' : r.downCue || 'Keep going', 'info');
+    }
+
+    if (isRest(r.metric)) {
+      this.restFrames++;
+      // Require 2 consecutive rest frames so 1-frame MoveNet jitter mid-rep doesn't score false partials.
+      if (this.restFrames >= 2) {
+        this.moving = false;
+        this.restFrames = 0;
+        this.lastRepEndMs = this.clockMs;
+        if (this.reached) {
+          this.completeRep();
+        } else if (this.maxProg >= 0.45) {
+          this.partials++;
+          this.tally.partial = (this.tally.partial ?? 0) + 1;
+          const msg = e.partialMsg ?? 'Use your full range of motion.';
+          this.setBanner(msg, 'bad');
+          this.speak(msg);
+          this.onSignal?.('partial');
+        }
+      }
+    } else {
+      this.restFrames = 0;
+    }
+  }
+
+  private completeRep(): void {
+    const n = this.repFaults.size;
+    const score = Math.max(40, 100 - 25 * n);
+    this.reps++;
+    this.setReps++;
+    this.scores.push(score);
+    this.repFaults.forEach((id) => (this.tally[id] = (this.tally[id] ?? 0) + 1));
+    if (n === 0) {
+      this.setBanner(`Rep ${this.setReps} · clean rep`, 'good');
+      this.speak(String(this.setReps), true);
+      this.onSignal?.('clean');
+    } else {
+      const first = this.exercise.faults[[...this.repFaults][0]] ?? 'Check your form';
+      this.setBanner(`Rep ${this.setReps} · ${first.toLowerCase()}`, 'bad');
+      this.speak(`${this.setReps}. ${first}`, true);
+      this.onSignal?.('faulty');
+    }
+    if (this.setReps >= this.settings.targetReps) this.completeSet();
+  }
+
+  private stepHold(active: Fault[], dt: number): void {
+    if (!this.counting) return;
+    if (active.length) {
+      if (this.streakMs > 800) {
+        this.breaks++;
+        active.forEach((f) => (this.tally[f.id] = (this.tally[f.id] ?? 0) + 1));
+      }
+      this.streakMs = 0;
+      this.badMs += dt;
+      return;
+    }
+    this.holdMs += dt;
+    this.goodMs += dt;
+    this.streakMs += dt;
+    this.bestStreakMs = Math.max(this.bestStreakMs, this.streakMs);
+    const s = Math.floor(this.holdMs / 1000);
+    this.setBanner(`Holding · ${s}s`, 'good');
+    if (s > 0 && s % 10 === 0 && s !== this.lastCalloutSec) {
+      this.lastCalloutSec = s;
+      this.speak(`${s} seconds`);
+    }
+    if (this.holdMs >= this.settings.holdSeconds * 1000) this.completeSet();
+  }
+
+  private stepMonitor(active: Fault[], dt: number): void {
+    if (!this.counting) return;
+    if (active.length) {
+      if (this.badStreakMs === 0) {
+        this.breaks++;
+        active.forEach((f) => (this.tally[f.id] = (this.tally[f.id] ?? 0) + 1));
+      }
+      this.badMs += dt;
+      this.badStreakMs += dt;
+      if (this.badStreakMs > 4000 && this.clockMs - this.lastAlertMs > 9000) {
+        this.lastAlertMs = this.clockMs;
+        this.speak(active[0].msg, true);
+        this.onSignal?.('faulty');
+      }
+    } else {
+      this.goodMs += dt;
+      this.badStreakMs = 0;
+      this.setBanner('Good posture', 'good');
+    }
+    if (!this.monitorDoneSaid && this.goodMs + this.badMs >= this.settings.monitorMinutes * 60000) {
+      this.monitorDoneSaid = true;
+      this.speak('Posture session complete. Time to stand up and stretch.', true);
+      this.onSignal?.('workoutDone');
+    }
+  }
+
+  private completeSet(): void {
+    if (this.exercise.kind === 'hold') {
+      this.totalHoldMs += this.holdMs;
+      this.holdMs = 0;
+    }
+    if (this.currentSet >= this.settings.sets) {
+      this.counting = false;
+      this.finished = true;
+      this.setBanner('Workout complete!', 'good');
+      this.speak('Workout complete. Great job!', true);
+      this.onSignal?.('workoutDone');
+      return;
+    }
+    this.resting = true;
+    this.moving = false;
+    this.reached = false;
+    this.maxProg = 0;
+    this.moveFrames = 0;
+    this.restFrames = 0;
+    this.saidGetReady = false;
+    this.restEndMs = this.clockMs + this.settings.restSeconds * 1000;
+    this.setBanner(`Set ${this.currentSet} done. Rest`, 'good');
+    this.speak(`Set ${this.currentSet} done. Rest ${this.settings.restSeconds} seconds.`, true);
+    this.onSignal?.('setDone');
+  }
+
+  private tickRest(): void {
+    const left = this.restSecondsLeft;
+    this.setBanner(`Rest · ${left}s · next is set ${this.currentSet + 1}`, 'info');
+    if (left <= 3 && !this.saidGetReady) {
+      this.saidGetReady = true;
+      this.speak('Get ready', true);
+    }
+    if (this.clockMs >= this.restEndMs) {
+      this.resting = false;
+      this.currentSet++;
+      this.setReps = 0;
+      this.moving = false;
+      this.lastCalloutSec = -1;
+      this.setBanner(`Set ${this.currentSet}. Go!`, 'good');
+      this.speak(`Set ${this.currentSet}. Go!`, true);
+    }
+  }
+
+  private setBanner(msg: string, tone: Tone): void {
+    this.banner = msg;
+    this.tone = tone;
+  }
+
+  private speak(msg: string, force = false): void {
+    if (msg) this.onSpeak?.(msg, force);
+  }
+}
