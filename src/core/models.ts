@@ -7,7 +7,27 @@ export type WorkoutSettings = {
   voice: boolean;
   haptics: boolean;
   showAngles: boolean;
+  /** Raise both hands to start / pause without touching the phone. */
+  gestures: boolean;
+  /** Start the countdown automatically once you're in position and still. */
+  autoStart: boolean;
+  /** Optional per-exercise overrides of the global targets. */
+  perExercise?: Record<string, ExerciseTargets>;
 };
+
+export type ExerciseTargets = { targetReps?: number; holdSeconds?: number; sets?: number };
+
+/** Global settings with this exercise's own targets applied on top. */
+export function resolveSettings(s: WorkoutSettings, exerciseId: string): WorkoutSettings {
+  const o = s.perExercise?.[exerciseId];
+  return o ? { ...s, ...o } : s;
+}
+
+/** Returns new settings with one exercise's targets changed. */
+export function withExerciseTargets(s: WorkoutSettings, exerciseId: string, patch: ExerciseTargets): WorkoutSettings {
+  const cur = s.perExercise?.[exerciseId] ?? {};
+  return { ...s, perExercise: { ...(s.perExercise ?? {}), [exerciseId]: { ...cur, ...patch } } };
+}
 
 export const DEFAULT_SETTINGS: WorkoutSettings = {
   targetReps: 10,
@@ -18,6 +38,8 @@ export const DEFAULT_SETTINGS: WorkoutSettings = {
   voice: true,
   haptics: true,
   showAngles: true,
+  gestures: true,
+  autoStart: true,
 };
 
 /** One finished session, stored in history. */
@@ -48,15 +70,18 @@ export type UserProfile = {
   weightKg: number;
   goal: FitnessGoal;
   avatar: AvatarStyle;
+  /** Active days per week the user aims for. */
+  weeklyGoal: number;
 };
 
 export const DEFAULT_PROFILE: UserProfile = {
-  name: 'Alex',
+  name: '',
   age: null,
   heightCm: 170,
   weightKg: 65,
   goal: 'posture',
   avatar: 'teal',
+  weeklyGoal: 4,
 };
 
 export function computeBmi(heightCm: number, weightKg: number): { value: number; category: string; tone: 'info' | 'good' | 'warn' | 'bad' } | null {
@@ -68,6 +93,9 @@ export function computeBmi(heightCm: number, weightKg: number): { value: number;
   if (value < 30) return { value, category: 'Overweight', tone: 'warn' };
   return { value, category: 'Obesity', tone: 'bad' };
 }
+
+/** First name for greetings, or a friendly fallback. */
+export const displayName = (p: UserProfile): string => p.name.trim() || 'there';
 
 export function formatDuration(ms: number): string {
   const s = Math.floor(ms / 1000);

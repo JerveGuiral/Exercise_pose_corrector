@@ -16,4 +16,5 @@ export const TIPS: Record<string, string> = {
   slouch: 'Sit with your hips all the way back in the chair, and add a small cushion behind your lower back.',
   tilt: 'Relax both shoulders down and check that your desk and armrests are level.',
   headtilt: 'Center your screen in front of you so your head stays straight.',
+  down: 'Keep your eyes on the horizon and slide your head straight back, as if a string pulls the back of your head.',
 };

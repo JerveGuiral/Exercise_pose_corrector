@@ -1,25 +1,61 @@
 {
   "expo": {
-    "name": "Posture Corrector",
+    "name": "Posture Pal",
     "slug": "posture-corrector",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "backgroundColor": "#F4F7FA",
+    "backgroundColor": "#F6F4FF",
+    "icon": "./assets/icon.png",
     "ios": {
       "bundleIdentifier": "com.example.posturecorrector",
       "supportsTablet": false,
+      "icon": "./assets/icon.png",
       "infoPlist": {
-        "NSCameraUsageDescription": "Posture Corrector uses the camera to track your body and check your exercise form. Video stays on your phone.",
-        "NSMicrophoneUsageDescription": "Posture Corrector never records audio. The camera library asks for this permission description."
+        "NSCameraUsageDescription": "Posture Pal uses the camera to track your body and check your exercise form. Video stays on your phone.",
+        "NSMicrophoneUsageDescription": "Posture Pal never records audio. The camera library asks for this permission description."
       }
     },
     "android": {
       "package": "com.example.posturecorrector",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundImage": "./assets/adaptive-background.png",
+        "monochromeImage": "./assets/monochrome-icon.png",
+        "backgroundColor": "#6044EA"
+      },
       "permissions": [
-        "android.permission.CAMERA"
+        "android.permission.CAMERA",
+        "android.permission.POST_NOTIFICATIONS"
       ]
     },
-    "plugins": []
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 26
+          }
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#6044EA"
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 240,
+          "resizeMode": "contain",
+          "backgroundColor": "#F6F4FF"
+        }
+      ]
+    ]
   }
 }

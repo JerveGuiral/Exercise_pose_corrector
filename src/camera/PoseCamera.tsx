@@ -11,13 +11,14 @@
  */
 import { requireNativeModule } from 'expo-modules-core';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Image, StyleSheet, View, type ViewStyle } from 'react-native';
 import { type TfliteModel, loadTensorflowModel } from 'react-native-fast-tflite';
 import { Camera, useCameraDevice, useFrameOutput } from 'react-native-vision-camera';
 import { useResizer } from 'react-native-vision-camera-resizer';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { C } from '../theme';
+import { Text } from '../components/Text';
 
 // Download instructions: assets/models/README.md
 const MODEL = require('../../assets/models/movenet_lightning_int8.tflite');
@@ -108,9 +109,22 @@ function TrackingCamera({
   useEffect(() => {
     latest.current = onPose;
   }, [onPose]);
+  // Frames from the camera thread queue up on the JS thread. If JS is busy, processing every
+  // queued frame makes the app fall further and further behind (the "lag"). Instead keep only
+  // the newest frame and process it once per screen refresh; older ones are simply dropped.
+  const pending = useRef<PoseFrame | null>(null);
+  const scheduled = useRef(false);
   const deliver = useCallback((keypoints: number[], w: number, h: number) => {
     // The app is portrait-only, so the upright frame is the tall orientation.
-    latest.current({ keypoints, frameWidth: Math.min(w, h), frameHeight: Math.max(w, h) });
+    pending.current = { keypoints, frameWidth: Math.min(w, h), frameHeight: Math.max(w, h) };
+    if (scheduled.current) return;
+    scheduled.current = true;
+    requestAnimationFrame(() => {
+      scheduled.current = false;
+      const f = pending.current;
+      pending.current = null;
+      if (f) latest.current(f);
+    });
   }, []);
   const failed = useRef(false);
   const report = useCallback((msg: string) => {
@@ -198,6 +212,6 @@ function Notice({ text, busy, style }: { text: string; busy?: boolean; style?: V
 }
 
 const styles = StyleSheet.create({
-  notice: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 16, backgroundColor: '#000' },
-  noticeText: { color: C.text, textAlign: 'center', lineHeight: 21 },
+  notice: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 16, backgroundColor: C.ink },
+  noticeText: { color: C.onDark, textAlign: 'center', lineHeight: 21 },
 });

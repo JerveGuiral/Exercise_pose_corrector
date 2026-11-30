@@ -1,53 +1,159 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import React, { useCallback, useRef, useState } from 'react';
+import { ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { BottomNav } from '../components/BottomNav';
-import { Button, Caption, Card, ConfirmModal, FadeSlideIn } from '../components/ui';
+import { Button, Caption, Card, Chip, ConfirmModal, FadeSlideIn, Header, Stepper } from '../components/ui';
 import { DEFAULT_SETTINGS, type WorkoutSettings } from '../core/models';
+import { POSTURE_INTERVALS, type ReminderPrefs } from '../core/reminderPlan';
 import { useNav } from '../navigation';
-import { C, SHADOW, tabular } from '../theme';
+import { applyReminders, requestPermission } from '../services/reminders';
+import { loadHistory } from '../services/storage';
+
+const hourLabel = (h: number) => `${((h + 11) % 12) + 1} ${h < 12 ? 'am' : 'pm'}`;
+const timeLabel = (h: number, m: number) => `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
+import { C } from '../theme';
+import { Text } from '../components/Text';
 
 export function SettingsScreen() {
   const nav = useNav();
   const s = nav.settings;
   const set = (patch: Partial<WorkoutSettings>) => nav.updateSettings({ ...s, ...patch });
   const [confirmReset, setConfirmReset] = useState(false);
+  const [blocked, setBlocked] = useState(false);
+  const applyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const r = nav.reminders;
+
+  /** Saves reminder choices and reschedules. Asks for notification permission when something is switched on. */
+  const setReminders = useCallback(
+    async (patch: Partial<ReminderPrefs>) => {
+      const next = { ...nav.reminders, ...patch };
+      const turningOn = (patch.daily || patch.posture || patch.streakSaver) === true;
+      if (turningOn) {
+        const ok = await requestPermission().catch(() => false);
+        setBlocked(!ok);
+        if (!ok) return;
+      }
+      nav.updateReminders(next);
+      // Debounce: holding a stepper fires many changes; reschedule once it settles.
+      if (applyTimer.current) clearTimeout(applyTimer.current);
+      applyTimer.current = setTimeout(() => {
+        loadHistory()
+          .then((h) => applyReminders(next, h))
+          .catch(() => {});
+      }, 700);
+    },
+    [nav],
+  );
 
   return (
-    <SafeAreaView style={st.screen} edges={['top', 'left', 'right']}>
-      <View style={st.top}>
-        <Text style={st.title}>Settings</Text>
-      </View>
+    <SafeAreaView style={st.screen} edges={['top', 'left', 'right', 'bottom']}>
+      <Header title="Settings" onBack={nav.back} />
 
       <ScrollView contentContainerStyle={st.content} showsVerticalScrollIndicator={false}>
-        <FadeSlideIn delay={20}>
+        <FadeSlideIn delay={0}>
           <View style={{ gap: 8 }}>
-            <Caption>Workout targets</Caption>
+            <Caption icon="calendar-heart">Habit</Caption>
             <Card style={st.group}>
-              <Stepper icon="repeat" label="Reps per set" value={s.targetReps} min={1} max={100} onChange={(v) => set({ targetReps: v })} />
+              <StepRow
+                icon="calendar-check"
+                label="Active days per week"
+                value={nav.profile.weeklyGoal}
+                min={1}
+                max={7}
+                onChange={(v) => nav.updateProfile({ ...nav.profile, weeklyGoal: v })}
+              />
+            </Card>
+          </View>
+        </FadeSlideIn>
+
+        <FadeSlideIn delay={40}>
+          <View style={{ gap: 8 }}>
+            <Caption icon="bell-ring-outline">Reminders</Caption>
+            {blocked && (
+              <View style={st.blocked} accessibilityLiveRegion="polite">
+                <MaterialCommunityIcons name="bell-off-outline" size={18} color={C.badInk} />
+                <Text style={st.blockedText}>Notifications are blocked. Allow them for this app in your phone's settings.</Text>
+              </View>
+            )}
+            <Card style={st.group}>
+              <Toggle icon="dumbbell" label="Daily workout reminder" hint={r.daily ? `Every day at ${timeLabel(r.dailyHour, r.dailyMinute)}` : 'Off'} value={r.daily} onChange={(v) => setReminders({ daily: v })} />
+              {r.daily && (
+                <View style={st.sub}>
+                  <Text style={[st.label, { flex: 1 }]}>Time</Text>
+                  <Stepper
+                    label="Reminder time"
+                    value={r.dailyHour * 60 + r.dailyMinute}
+                    min={5 * 60}
+                    max={23 * 60}
+                    step={30}
+                    format={(v) => timeLabel(Math.floor(v / 60), v % 60)}
+                    onChange={(v) => setReminders({ dailyHour: Math.floor(v / 60), dailyMinute: v % 60 })}
+                  />
+                </View>
+              )}
               <View style={st.divider} />
-              <Stepper icon="timer-outline" label="Plank hold (sec)" value={s.holdSeconds} min={5} max={600} step={5} onChange={(v) => set({ holdSeconds: v })} />
+              <Toggle
+                icon="human-handsup"
+                label="Posture nudges"
+                hint={r.posture ? `Weekdays, every ${r.postureEveryMin} min, ${hourLabel(r.postureStartHour)} to ${hourLabel(r.postureEndHour)}` : 'Off'}
+                value={r.posture}
+                onChange={(v) => setReminders({ posture: v })}
+              />
+              {r.posture && (
+                <View style={{ gap: 6, paddingBottom: 8 }}>
+                  <View style={st.chipRow}>
+                    {POSTURE_INTERVALS.map((m) => (
+                      <Chip key={m} label={`${m} min`} selected={r.postureEveryMin === m} onPress={() => setReminders({ postureEveryMin: m })} accessibilityLabel={`Every ${m} minutes`} />
+                    ))}
+                  </View>
+                  <View style={st.sub}>
+                    <Text style={[st.label, { flex: 1 }]}>From</Text>
+                    <Stepper label="Start hour" value={r.postureStartHour} min={5} max={r.postureEndHour - 1} format={hourLabel} onChange={(v) => setReminders({ postureStartHour: v })} />
+                  </View>
+                  <View style={st.sub}>
+                    <Text style={[st.label, { flex: 1 }]}>Until</Text>
+                    <Stepper label="End hour" value={r.postureEndHour} min={r.postureStartHour + 1} max={23} format={hourLabel} onChange={(v) => setReminders({ postureEndHour: v })} />
+                  </View>
+                </View>
+              )}
               <View style={st.divider} />
-              <Stepper icon="layers-outline" label="Sets" value={s.sets} min={1} max={10} onChange={(v) => set({ sets: v })} />
+              <Toggle icon="fire" label="Streak saver" hint="8 pm nudge only if you haven't trained yet" value={r.streakSaver} onChange={(v) => setReminders({ streakSaver: v })} />
+            </Card>
+          </View>
+        </FadeSlideIn>
+
+        <FadeSlideIn delay={80}>
+          <View style={{ gap: 8 }}>
+            <Caption icon="bullseye-arrow">Default targets</Caption>
+            <Text style={st.note}>Used unless you set a target for one exercise (tap an exercise on Today).</Text>
+            <Card style={st.group}>
+              <StepRow icon="repeat" label="Reps per set" value={s.targetReps} min={1} max={100} onChange={(v) => set({ targetReps: v })} />
               <View style={st.divider} />
-              <Stepper icon="coffee-outline" label="Rest (sec)" value={s.restSeconds} min={0} max={300} step={15} onChange={(v) => set({ restSeconds: v })} />
+              <StepRow icon="timer-outline" label="Plank hold (sec)" value={s.holdSeconds} min={5} max={600} step={5} onChange={(v) => set({ holdSeconds: v })} />
               <View style={st.divider} />
-              <Stepper icon="monitor-eye" label="Posture session (min)" value={s.monitorMinutes} min={1} max={120} step={5} onChange={(v) => set({ monitorMinutes: v })} />
+              <StepRow icon="layers-outline" label="Sets" value={s.sets} min={1} max={10} onChange={(v) => set({ sets: v })} />
+              <View style={st.divider} />
+              <StepRow icon="coffee-outline" label="Rest (sec)" value={s.restSeconds} min={0} max={300} step={15} onChange={(v) => set({ restSeconds: v })} />
+              <View style={st.divider} />
+              <StepRow icon="monitor-eye" label="Posture session (min)" value={s.monitorMinutes} min={1} max={120} step={5} onChange={(v) => set({ monitorMinutes: v })} />
             </Card>
           </View>
         </FadeSlideIn>
 
         <FadeSlideIn delay={90}>
           <View style={{ gap: 8 }}>
-            <Caption>Coaching</Caption>
+            <Caption icon="account-voice">Coaching</Caption>
             <Card style={st.group}>
               <Toggle icon="volume-high" label="Voice coaching" hint="Speaks rep counts & corrections" value={s.voice} onChange={(v) => set({ voice: v })} />
               <View style={st.divider} />
               <Toggle icon="vibrate" label="Vibration" hint="Pulse on clean & faulty reps" value={s.haptics} onChange={(v) => set({ haptics: v })} />
               <View style={st.divider} />
               <Toggle icon="angle-acute" label="Joint angles" hint="Show degree badges on camera" value={s.showAngles} onChange={(v) => set({ showAngles: v })} />
+              <View style={st.divider} />
+              <Toggle icon="human-handsup" label="Hands-up control" hint="Raise both hands for 1 second to start or pause" value={s.gestures} onChange={(v) => set({ gestures: v })} />
+              <View style={st.divider} />
+              <Toggle icon="play-circle-outline" label="Auto-start" hint="Starts when you're in position and still" value={s.autoStart} onChange={(v) => set({ autoStart: v })} />
             </Card>
           </View>
         </FadeSlideIn>
@@ -79,12 +185,11 @@ export function SettingsScreen() {
         ]}
       />
 
-      <BottomNav active="settings" />
     </SafeAreaView>
   );
 }
 
-function Stepper(props: {
+function StepRow(props: {
   icon: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
   label: string;
   value: number;
@@ -93,34 +198,13 @@ function Stepper(props: {
   step?: number;
   onChange: (v: number) => void;
 }) {
-  const step = props.step ?? 1;
-  const dec = props.value - step >= props.min;
-  const inc = props.value + step <= props.max;
   return (
     <View style={st.item}>
       <View style={st.itemIcon}>
         <MaterialCommunityIcons name={props.icon} size={18} color={C.accent} />
       </View>
       <Text style={[st.label, { flex: 1 }]}>{props.label}</Text>
-      <Pressable
-        disabled={!dec}
-        onPress={() => props.onChange(props.value - step)}
-        hitSlop={8}
-        accessibilityLabel={`Decrease ${props.label}`}
-        style={({ pressed }) => [st.stepBtn, !dec && st.stepBtnOff, pressed && dec && { opacity: 0.7 }]}
-      >
-        <MaterialCommunityIcons name="minus" size={18} color={dec ? C.text : C.muted} />
-      </Pressable>
-      <Text style={[st.value, tabular]}>{props.value}</Text>
-      <Pressable
-        disabled={!inc}
-        onPress={() => props.onChange(props.value + step)}
-        hitSlop={8}
-        accessibilityLabel={`Increase ${props.label}`}
-        style={({ pressed }) => [st.stepBtn, !inc && st.stepBtnOff, pressed && inc && { opacity: 0.7 }]}
-      >
-        <MaterialCommunityIcons name="plus" size={18} color={inc ? C.text : C.muted} />
-      </Pressable>
+      <Stepper label={props.label} value={props.value} min={props.min} max={props.max} step={props.step} onChange={props.onChange} />
     </View>
   );
 }
@@ -141,7 +225,7 @@ function Toggle(props: {
         <Text style={st.label}>{props.label}</Text>
         {props.hint && <Text style={st.hint}>{props.hint}</Text>}
       </View>
-      <Switch value={props.value} onValueChange={props.onChange} trackColor={{ true: C.accent, false: C.panel3 }} thumbColor="#fff" />
+      <Switch accessibilityLabel={props.label} accessibilityHint={props.hint} value={props.value} onValueChange={props.onChange} trackColor={{ true: C.accent, false: C.panel3 }} thumbColor="#fff" />
     </View>
   );
 }
@@ -157,8 +241,9 @@ const st = StyleSheet.create({
   itemIcon: { width: 34, height: 34, borderRadius: 10, backgroundColor: C.accentSoft, alignItems: 'center', justifyContent: 'center' },
   label: { color: C.text, fontSize: 15, fontWeight: '600' },
   hint: { color: C.muted, fontSize: 12, marginTop: 1 },
-  stepBtn: { width: 36, height: 36, borderRadius: 10, backgroundColor: C.panel, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center', ...SHADOW.sm },
-  stepBtnOff: { opacity: 0.35 },
-  value: { width: 40, textAlign: 'center', color: C.text, fontSize: 16, fontWeight: '800' },
+  sub: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6, paddingLeft: 44 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingLeft: 44 },
+  blocked: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.badSoft, borderRadius: 12, padding: 10 },
+  blockedText: { flex: 1, color: C.badInk, fontSize: 13, fontWeight: '700' },
   note: { color: C.muted, fontSize: 13, lineHeight: 19, paddingHorizontal: 4 },
 });

@@ -1,14 +1,14 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import React, { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { BottomNav } from '../components/BottomNav';
 import { Mascot } from '../components/Mascot';
 import { Button, Caption, Card, FadeSlideIn } from '../components/ui';
 import { computeBmi } from '../core/models';
 import { useNav } from '../navigation';
 import { C, SHADOW, tabular } from '../theme';
+import { Text } from '../components/Text';
 
 type Unit = 'metric' | 'imperial';
 
@@ -69,14 +69,24 @@ export function BmiScreen() {
         : 'Consistent daily reps and posture breaks help build lean endurance.';
 
   return (
-    <SafeAreaView style={s.screen} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={s.screen} edges={['top', 'left', 'right', 'bottom']}>
       <View style={s.top}>
-        <Text style={s.title}>BMI Calculator</Text>
+        <Pressable onPress={nav.back} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back" style={s.backBtn}>
+          <MaterialCommunityIcons name="arrow-left" size={22} color={C.text} />
+        </Pressable>
+        <Text style={[s.title, { flex: 1 }]}>Body & BMI</Text>
         <View style={s.unitSwitch}>
           {(['metric', 'imperial'] as const).map((u) => {
             const on = unit === u;
             return (
-              <Pressable key={u} onPress={() => setUnit(u)} style={[s.unitBtn, on && s.unitBtnOn]}>
+              <Pressable
+                key={u}
+                onPress={() => setUnit(u)}
+                style={[s.unitBtn, on && s.unitBtnOn]}
+                accessibilityRole="radio"
+                accessibilityLabel={u === 'metric' ? 'Metric units' : 'Imperial units'}
+                accessibilityState={{ selected: on }}
+              >
                 <Text style={[s.unitText, on && { color: C.accentInk }]}>{u === 'metric' ? 'cm / kg' : 'ft / lbs'}</Text>
               </Pressable>
             );
@@ -89,7 +99,7 @@ export function BmiScreen() {
           <Card style={s.resultCard}>
             <View style={s.resultHead}>
               <View style={{ flex: 1, gap: 4 }}>
-                <Caption>Body mass index</Caption>
+                <Caption icon="scale-bathroom">Body mass index</Caption>
                 <Text style={[s.bmiValue, tabular, { color: bmiToneColor }]}>{bmi ? bmi.value.toFixed(1) : '–'}</Text>
                 {bmi && (
                   <View style={[s.catPill, { backgroundColor: bmiToneBg }]}>
@@ -103,7 +113,7 @@ export function BmiScreen() {
             {/* Visual 4-zone BMI spectrum */}
             <View style={s.gaugeWrap}>
               <View style={s.gaugeBar}>
-                <View style={[s.seg, { flex: 4.5, backgroundColor: '#60A5FA' }]} />
+                <View style={[s.seg, { flex: 4.5, backgroundColor: C.sky }]} />
                 <View style={[s.seg, { flex: 6.5, backgroundColor: C.good }]} />
                 <View style={[s.seg, { flex: 5, backgroundColor: C.warn }]} />
                 <View style={[s.seg, { flex: 6, backgroundColor: C.bad }]} />
@@ -166,7 +176,6 @@ export function BmiScreen() {
         </FadeSlideIn>
       </ScrollView>
 
-      <BottomNav active="bmi" />
     </SafeAreaView>
   );
 }
@@ -192,18 +201,44 @@ function MeasureCard({
       </View>
       <Text style={[s.measureValue, tabular]}>{display}</Text>
       <View style={s.measureBtns}>
-        <Pressable onPress={onMinus} style={({ pressed }) => [s.mBtn, pressed && { opacity: 0.7 }]} accessibilityLabel={`Decrease ${label}`}>
-          <MaterialCommunityIcons name="minus" size={20} color={C.text} />
-        </Pressable>
-        <Pressable onPress={onPlus} style={({ pressed }) => [s.mBtn, pressed && { opacity: 0.7 }]} accessibilityLabel={`Increase ${label}`}>
-          <MaterialCommunityIcons name="plus" size={20} color={C.text} />
-        </Pressable>
+        <RepeatButton icon="minus" label={`Decrease ${label}`} onStep={onMinus} />
+        <RepeatButton icon="plus" label={`Increase ${label}`} onStep={onPlus} />
       </View>
     </Card>
   );
 }
 
+/** Tap to step once, hold to keep stepping. */
+function RepeatButton({ icon, label, onStep }: { icon: 'minus' | 'plus'; label: string; onStep: () => void }) {
+  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const step = useRef(onStep);
+  step.current = onStep;
+  const stop = () => {
+    if (timer.current) clearInterval(timer.current);
+    timer.current = null;
+  };
+  useEffect(() => stop, []);
+  return (
+    <Pressable
+      onPress={() => step.current()}
+      onLongPress={() => {
+        stop();
+        timer.current = setInterval(() => step.current(), 80);
+      }}
+      onPressOut={stop}
+      delayLongPress={350}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint="Hold to change faster"
+      style={({ pressed }) => [s.mBtn, pressed && { opacity: 0.7 }]}
+    >
+      <MaterialCommunityIcons name={icon} size={20} color={C.text} />
+    </Pressable>
+  );
+}
+
 const s = StyleSheet.create({
+  backBtn: { width: 42, height: 42, borderRadius: 13, backgroundColor: C.panel, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center', marginRight: 10, ...SHADOW.sm },
   screen: { flex: 1, backgroundColor: C.bg },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12 },
   title: { color: C.text, fontSize: 22, fontWeight: '900' },
@@ -220,7 +255,7 @@ const s = StyleSheet.create({
   gaugeWrap: { height: 18, justifyContent: 'center', marginTop: 4 },
   gaugeBar: { flexDirection: 'row', height: 10, borderRadius: 5, overflow: 'hidden', gap: 2 },
   seg: { height: '100%' },
-  needle: { position: 'absolute', width: 6, height: 20, borderRadius: 3, backgroundColor: C.text, borderWidth: 1.5, borderColor: '#FFFFFF', marginLeft: -3, ...SHADOW.sm },
+  needle: { position: 'absolute', width: 6, height: 20, borderRadius: 3, backgroundColor: C.text, borderWidth: 1.5, borderColor: C.panel, marginLeft: -3, ...SHADOW.sm },
   scaleLabels: { flexDirection: 'row', justifyContent: 'space-between', marginTop: -6 },
   scaleTxt: { color: C.muted, fontSize: 11, fontWeight: '600' },
   rangeRow: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.panel2, borderRadius: 12, padding: 11 },

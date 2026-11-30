@@ -236,3 +236,34 @@ describe('posture', () => {
     assert.ok(e.activeFaults.has('tilt'));
   });
 });
+
+describe('rep replay clips', () => {
+  it('keeps the best and worst rep as skeleton frames', () => {
+    const e = engine(squat, { targetReps: 5, sets: 1 });
+    e.start();
+    squatRep(e);
+    squatRep(e, 85, 60);
+    assert.equal(e.bestClip?.score, 100);
+    assert.ok((e.worstClip?.score ?? 100) < 100);
+    assert.deepEqual(e.worstClip?.faults, ['lean']);
+    const f = e.bestClip!.frames[0];
+    assert.equal(f.pts.length, 17 * 3);
+    assert.ok(e.bestClip!.frames.length >= 3);
+  });
+
+  it('records nothing for partial reps or before Start', () => {
+    const e = engine(squat);
+    squatRep(e);
+    e.start();
+    squatRep(e, 125);
+    assert.equal(e.bestClip, null);
+  });
+
+  it('reports whether the person is positioned', () => {
+    const e = engine(squat);
+    feed(e, squatPose(175), 2);
+    assert.equal(e.positioned, true);
+    feed(e, null, 1);
+    assert.equal(e.positioned, false);
+  });
+});

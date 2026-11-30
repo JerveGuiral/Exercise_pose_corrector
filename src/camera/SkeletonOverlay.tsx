@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import Svg, { Circle, G, Line, Rect, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, G, Path, Rect, Text as SvgText } from 'react-native-svg';
 
 import type { AngleLabel } from '../core/exercises';
 import { BONES, KEYPOINT_COUNT, NECK_BONES, type Pt, VISIBLE } from '../core/landmarks';
@@ -41,40 +41,31 @@ export function SkeletonOverlay(props: Props) {
   const lw = Math.max(3, Math.min(6, vw / 90));
   const hl = props.highlighted;
   const bones = props.showNeck ? [...BONES, ...NECK_BONES] : BONES;
+  let normalBones = '';
+  let badBones = '';
+  for (const [a, b] of bones) {
+    if (p[a].v <= VISIBLE || p[b].v <= VISIBLE) continue;
+    const seg = `M${X(p[a].x).toFixed(1)} ${Y(p[a].y).toFixed(1)} L${X(p[b].x).toFixed(1)} ${Y(p[b].y).toFixed(1)} `;
+    if (hl.has(a) && hl.has(b)) badBones += seg;
+    else normalBones += seg;
+  }
 
   return (
     <Svg style={StyleSheet.absoluteFill} width={vw} height={vh} pointerEvents="none">
       <G>
-        {bones.map(([a, b]) =>
-          p[a].v > VISIBLE && p[b].v > VISIBLE ? (
-            <React.Fragment key={`b${a}-${b}`}>
-              <Line
-                x1={X(p[a].x)}
-                y1={Y(p[a].y)}
-                x2={X(p[b].x)}
-                y2={Y(p[b].y)}
-                stroke="rgba(5,9,11,0.55)"
-                strokeWidth={lw + 3}
-                strokeLinecap="round"
-              />
-              <Line
-                x1={X(p[a].x)}
-                y1={Y(p[a].y)}
-                x2={X(p[b].x)}
-                y2={Y(p[b].y)}
-                stroke={hl.has(a) && hl.has(b) ? C.bad : 'rgba(240,250,248,0.92)'}
-                strokeWidth={lw}
-                strokeLinecap="round"
-              />
-            </React.Fragment>
-          ) : null,
-        )}
+        {/* All bones as 4 paths (outline + line, normal + faulty) instead of 2 shapes per bone: much cheaper per frame. */}
+        {normalBones && <Path d={normalBones} stroke="rgba(5,9,11,0.55)" strokeWidth={lw + 3} strokeLinecap="round" fill="none" />}
+        {badBones && <Path d={badBones} stroke="rgba(5,9,11,0.55)" strokeWidth={lw + 3} strokeLinecap="round" fill="none" />}
+        {normalBones && <Path d={normalBones} stroke="rgba(240,250,248,0.92)" strokeWidth={lw} strokeLinecap="round" fill="none" />}
+        {badBones && <Path d={badBones} stroke={C.bad} strokeWidth={lw} strokeLinecap="round" fill="none" />}
         {p.map((q, i) => {
           // Skip eyes and ears unless they matter (posture uses the ears).
           const face = i >= 1 && i <= 4 && !(props.showNeck && (i === 3 || i === 4));
           if (q.v <= VISIBLE || face) return null;
           if (i === 0) {
-            const r = Math.max(12, Math.abs(X(p[5].x) - X(p[6].x)) * 0.28);
+            // A modest head marker; a huge circle hides the face and looks wrong when the person is close.
+            const shouldersSeen = p[5].v > VISIBLE && p[6].v > VISIBLE;
+            const r = shouldersSeen ? Math.min(46, Math.max(12, Math.abs(X(p[5].x) - X(p[6].x)) * 0.16)) : 14;
             return (
               <React.Fragment key="head">
                 <Circle cx={X(q.x)} cy={Y(q.y)} r={r} fill="none" stroke="rgba(5,9,11,0.55)" strokeWidth={lw + 3} />

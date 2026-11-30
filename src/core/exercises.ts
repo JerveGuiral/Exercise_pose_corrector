@@ -49,6 +49,10 @@ export type Exercise = {
   /** Fault id → label for checklists and summaries. */
   faults: Record<string, string>;
   partialMsg?: string;
+  /** How much of the body must be in frame: whole body (default) or head-to-hips. */
+  view?: 'full' | 'upper';
+  /** Arms go overhead during reps, so the hands-up gesture must not pause it mid-set. */
+  armsOverhead?: boolean;
   /** Rep exercises: start position, fully-worked position, and 0..1 depth. */
   isRest?: (v: number) => boolean;
   isActive?: (v: number) => boolean;
@@ -206,6 +210,7 @@ export const curl: Exercise = {
   kind: 'reps',
   icon: 'arm-flex',
   cameraTip: 'Side-on or facing the camera with your upper body in frame. Works with or without weights.',
+  view: 'upper',
   cues: [
     'Stand tall, elbows tucked at your sides',
     'Curl up without moving the upper arm',
@@ -238,6 +243,8 @@ export const press: Exercise = {
   kind: 'reps',
   icon: 'human-handsup',
   cameraTip: 'Face the camera with your upper body and hips in frame.',
+  view: 'upper',
+  armsOverhead: true,
   cues: [
     'Start with hands at shoulder height, elbows under wrists',
     'Brace your core and squeeze your glutes',
@@ -285,6 +292,7 @@ export const jumpingJack: Exercise = {
   kind: 'reps',
   icon: 'jump-rope',
   cameraTip: 'Face the camera with your whole body in frame, arms and feet included.',
+  armsOverhead: true,
   cues: [
     'Start with feet together, arms at your sides',
     'Jump feet wider than shoulders',
@@ -351,6 +359,7 @@ export const posture: Exercise = {
   icon: 'chair-rolling',
   cameraTip:
     'For desk work: face the front camera, or sit side-on. Sit up straight and tap Calibrate once for the best slouch detection.',
+  view: 'upper',
   cues: [
     'Ears stacked over shoulders',
     'Shoulders relaxed and level',
@@ -398,6 +407,81 @@ export const posture: Exercise = {
   },
 };
 
-export const EXERCISES: Exercise[] = [squat, pushup, lunge, curl, press, jumpingJack, plank, posture];
+/** Corrective hold for forward-head posture ("text neck"). Needs a side view to see the ear over the shoulder. */
+export const chinTuck: Exercise = {
+  id: 'chintuck',
+  name: 'Chin tuck',
+  shortName: 'Chin tuck',
+  kind: 'hold',
+  icon: 'head-check-outline',
+  cameraTip: 'Sit or stand side-on to the camera with your head and shoulders in view. The timer runs while your ear stays over your shoulder.',
+  view: 'upper',
+  cues: [
+    'Sit tall and look straight ahead',
+    'Glide your chin straight back, like making a double chin',
+    'Keep your eyes level. Do not nod down',
+    'Feel a gentle stretch at the base of your skull',
+    'Breathe and hold',
+  ],
+  faults: { head: 'Head drifting forward', down: 'Looking down' },
+  read(p) {
+    if (!allVisible(p, [5, 6]) || (p[3].v < VISIBLE_EAR && p[4].v < VISIBLE_EAR)) return need('Turn side-on with your head and shoulders in view');
+    const sw = dist(p[5], p[6]);
+    const s = p[3].v + p[5].v >= p[4].v + p[6].v ? LEFT : RIGHT;
+    const neckLen = dist(p[s.ear], p[s.sh]);
+    if (sw > 0.9 * neckLen) return need('Turn sideways so I can see the side of your head');
+    const neck = tiltFromVertical(p[s.sh], p[s.ear]);
+    const faults: Fault[] = [];
+    if (neck > 14) faults.push({ id: 'head', msg: 'Tuck your chin. Pull your head back', joints: [s.ear, s.sh] });
+    // Nose well below the ear means nodding down instead of gliding back.
+    if (p[KP.nose].v > 0.3 && p[KP.nose].y - p[s.ear].y > 0.45 * neckLen) {
+      faults.push({ id: 'down', msg: 'Eyes level, glide back instead of nodding', joints: [KP.nose] });
+    }
+    return { metric: neck, faults, labels: [{ joint: s.ear, value: neck, tag: 'neck' }] };
+  },
+};
+
+/** Corrective upper-back move for slouching: raise straight arms into a Y. */
+export const yRaise: Exercise = {
+  id: 'yraise',
+  name: 'Y raise',
+  shortName: 'Y raise',
+  kind: 'reps',
+  icon: 'human-handsup',
+  cameraTip: 'Face the camera, sitting or standing, with your head, arms and shoulders in view.',
+  view: 'upper',
+  armsOverhead: true,
+  cues: [
+    'Start with hands at shoulder height, elbows bent like a goalpost',
+    'Squeeze your shoulder blades back and down',
+    'Reach up and out into a Y shape with straight arms',
+    'Keep your ribs down, no arching',
+    'Lower slowly back to the goalpost',
+  ],
+  faults: { uneven: 'Arms uneven', arch: 'Leaning back', partial: 'Not reaching high enough' },
+  partialMsg: 'Reach all the way up into a tall Y.',
+  isRest: (v) => v < 35,
+  isActive: (v) => v > 85,
+  progress: (v) => clamp01((v - 15) / 75),
+  read(p) {
+    if (!allVisible(p, [5, 6, 9, 10])) return need('Face the camera with both arms and shoulders in view');
+    const sw = dist(p[5], p[6]);
+    if (sw <= 0) return need('Face the camera with both arms and shoulders in view');
+    const shY = (p[5].y + p[6].y) / 2;
+    // Wrist height above the shoulders, in shoulder-widths (≈0 at goalpost, ≈1.3+ in a full Y).
+    const lift = (shY - (p[9].y + p[10].y) / 2) / sw;
+    const metric = Math.max(0, (lift / 1.3) * 100);
+    const faults: Fault[] = [];
+    if (lift > 0.5 && Math.abs(p[9].y - p[10].y) > 0.35 * sw) faults.push({ id: 'uneven', msg: 'Raise both arms evenly', joints: [9, 10] });
+    if (allVisible(p, [11, 12]) && tiltFromVertical(mid(p[11], p[12]), mid(p[5], p[6])) > 12) {
+      faults.push({ id: 'arch', msg: 'Ribs down, do not lean back', joints: [11, 12] });
+    }
+    return { metric, faults, labels: [], downCue: 'Back to goalpost', upCue: 'Reach up into a Y' };
+  },
+};
+
+const VISIBLE_EAR = 0.3;
+
+export const EXERCISES: Exercise[] = [squat, pushup, lunge, curl, press, jumpingJack, plank, posture, chinTuck, yRaise];
 
 export const exerciseById = (id: string): Exercise => EXERCISES.find((e) => e.id === id) ?? squat;

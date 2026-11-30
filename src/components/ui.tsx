@@ -1,16 +1,86 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import React, { useEffect, useRef } from 'react';
-import { Animated, Easing, Modal, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
-import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Animated, Easing, Modal, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Circle, Defs, Line, LinearGradient as SvgGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 
 import type { SessionRecord } from '../core/models';
 import { exerciseById } from '../core/exercises';
 import { formatDuration } from '../core/models';
-import { C, SHADOW, scoreColor, tabular } from '../theme';
+import { C, R, S, SHADOW, T, scoreColor, tabular, tintFor } from '../theme';
 import { ExerciseIcon } from './ExerciseIcon';
+import { Text } from './Text';
 
-export function Caption({ children, color }: { children: React.ReactNode; color?: string }) {
-  return <Text style={[s.caption, color ? { color } : null]}>{String(children).toUpperCase()}</Text>;
+/** Small section label. With `icon`, shows a tinted icon chip in front (sections are easier to scan). */
+export function Caption({
+  children,
+  color,
+  icon,
+  iconColor,
+}: {
+  children: React.ReactNode;
+  color?: string;
+  icon?: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
+  iconColor?: string;
+}) {
+  const label = (
+    <Text style={[s.caption, color ? { color } : null]} numberOfLines={1}>
+      {String(children).toUpperCase()}
+    </Text>
+  );
+  if (!icon) return label;
+  return (
+    <View style={s.captionRow}>
+      <View style={[s.captionIcon, { backgroundColor: (iconColor ?? C.accent) + '1F' }]}>
+        <MaterialCommunityIcons name={icon} size={14} color={iconColor ?? C.accent} />
+      </View>
+      {label}
+    </View>
+  );
+}
+
+/**
+ * Card with a soft diagonal gradient and decorative bubbles, for hero sections.
+ * Drawn with SVG, so it needs no extra native module.
+ */
+export function GradientCard({
+  from,
+  to,
+  children,
+  style,
+  bubbles = true,
+}: {
+  from: string;
+  to: string;
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+  bubbles?: boolean;
+}) {
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const id = useRef(`g${Math.random().toString(36).slice(2, 9)}`).current;
+  return (
+    <View style={[s.gradCard, style]} onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
+      {size.w > 0 && (
+        <Svg width={size.w} height={size.h} style={StyleSheet.absoluteFill} pointerEvents="none">
+          <Defs>
+            <SvgGradient id={id} x1="0" y1="0" x2="1" y2="1">
+              <Stop offset="0" stopColor={from} />
+              <Stop offset="1" stopColor={to} />
+            </SvgGradient>
+          </Defs>
+          <Rect x={0} y={0} width={size.w} height={size.h} fill={`url(#${id})`} />
+          {bubbles && (
+            <>
+              <Circle cx={size.w - 30} cy={22} r={58} fill="#FFFFFF" opacity={0.1} />
+              <Circle cx={size.w - 4} cy={size.h - 10} r={34} fill="#FFFFFF" opacity={0.08} />
+              <Circle cx={18} cy={size.h + 6} r={44} fill="#FFFFFF" opacity={0.07} />
+            </>
+          )}
+        </Svg>
+      )}
+      {children}
+    </View>
+  );
 }
 
 /** Smooth 60fps fade + upward slide entrance for cards and sections. */
@@ -248,6 +318,255 @@ export function TrendChart({ scores, width, height = 140 }: { scores: number[]; 
   );
 }
 
+type IconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
+
+/** Selectable pill (filters, options). */
+export function Chip({
+  label,
+  selected,
+  onPress,
+  icon,
+  accessibilityLabel,
+}: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+  icon?: IconName;
+  accessibilityLabel?: string;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={4}
+      style={({ pressed }) => [s.chip, selected && s.chipOn, pressed && { transform: [{ scale: 0.95 }] }]}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ selected }}
+    >
+      {icon && <MaterialCommunityIcons name={icon} size={15} color={selected ? C.accentInk : C.muted} />}
+      <Text style={[s.chipText, selected && { color: C.accentInk }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** − value + control with 48px targets, long-press repeat and screen-reader adjustable role. */
+export function Stepper({
+  value,
+  min,
+  max,
+  step = 1,
+  onChange,
+  label,
+  format,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  onChange: (v: number) => void;
+  label: string;
+  format?: (v: number) => string;
+}) {
+  const latest = useRef(value);
+  latest.current = value;
+  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const clamp = (v: number) => Math.min(max, Math.max(min, v));
+  const bump = (dir: 1 | -1) => {
+    const next = clamp(latest.current + dir * step);
+    if (next !== latest.current) {
+      latest.current = next;
+      onChange(next);
+    }
+  };
+  const stop = () => {
+    if (timer.current) clearInterval(timer.current);
+    timer.current = null;
+  };
+  useEffect(() => stop, []);
+  const shown = format ? format(value) : String(value);
+
+  const btn = (dir: 1 | -1) => {
+    const enabled = dir < 0 ? value - step >= min : value + step <= max;
+    return (
+      <Pressable
+        disabled={!enabled}
+        onPress={() => bump(dir)}
+        onLongPress={() => {
+          stop();
+          timer.current = setInterval(() => bump(dir), 90);
+        }}
+        onPressOut={stop}
+        delayLongPress={350}
+        accessibilityLabel={`${dir < 0 ? 'Decrease' : 'Increase'} ${label}`}
+        accessibilityRole="button"
+        style={({ pressed }) => [s.stepBtn, !enabled && { opacity: 0.35 }, pressed && enabled && { opacity: 0.7, transform: [{ scale: 0.94 }] }]}
+      >
+        <MaterialCommunityIcons name={dir < 0 ? 'minus' : 'plus'} size={20} color={enabled ? C.text : C.muted} />
+      </Pressable>
+    );
+  };
+
+  return (
+    <View
+      style={s.stepper}
+      accessible
+      accessibilityRole="adjustable"
+      accessibilityLabel={label}
+      accessibilityValue={{ text: shown }}
+      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+      onAccessibilityAction={(ev) => bump(ev.nativeEvent.actionName === 'increment' ? 1 : -1)}
+    >
+      {btn(-1)}
+      <Text style={[s.stepValue, tabular]}>{shown}</Text>
+      {btn(1)}
+    </View>
+  );
+}
+
+/** Circular progress (0..1) with optional centre content. */
+export function ProgressRing({
+  progress,
+  size = 96,
+  stroke = 8,
+  color = C.accent,
+  track = C.panel2,
+  children,
+  accessibilityLabel,
+}: {
+  progress: number;
+  size?: number;
+  stroke?: number;
+  color?: string;
+  track?: string;
+  children?: React.ReactNode;
+  accessibilityLabel?: string;
+}) {
+  const r = (size - stroke) / 2;
+  const circ = 2 * Math.PI * r;
+  const p = Math.max(0, Math.min(1, progress));
+  return (
+    <View
+      style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}
+      accessible={!!accessibilityLabel}
+      accessibilityLabel={accessibilityLabel}
+    >
+      <Svg width={size} height={size} style={StyleSheet.absoluteFill}>
+        <Circle cx={size / 2} cy={size / 2} r={r} stroke={track} strokeWidth={stroke} fill="none" />
+        {p > 0 && (
+          <Circle
+            cx={size / 2}
+            cy={size / 2}
+            r={r}
+            stroke={color}
+            strokeWidth={stroke}
+            fill="none"
+            strokeDasharray={`${circ} ${circ}`}
+            strokeDashoffset={circ * (1 - p)}
+            strokeLinecap="round"
+            rotation={-90}
+            origin={`${size / 2}, ${size / 2}`}
+          />
+        )}
+      </Svg>
+      {children}
+    </View>
+  );
+}
+
+export function SectionHeader({
+  title,
+  action,
+  onAction,
+  icon,
+  iconColor,
+}: {
+  title: string;
+  action?: string;
+  onAction?: () => void;
+  icon?: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
+  iconColor?: string;
+}) {
+  return (
+    <View style={s.sectionHead}>
+      <Caption icon={icon} iconColor={iconColor}>
+        {title}
+      </Caption>
+      {action && onAction && (
+        <Pressable onPress={onAction} hitSlop={12} accessibilityRole="button" accessibilityLabel={action}>
+          <Text style={s.sectionAction}>{action}</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+export function EmptyState({
+  icon,
+  title,
+  message,
+  action,
+  onAction,
+  art,
+}: {
+  icon?: IconName;
+  title: string;
+  message: string;
+  action?: string;
+  onAction?: () => void;
+  art?: React.ReactNode;
+}) {
+  return (
+    <Card style={s.empty}>
+      {art ??
+        (icon && (
+          <View style={s.emptyIcon}>
+            <MaterialCommunityIcons name={icon} size={30} color={C.accent} />
+          </View>
+        ))}
+      <Text style={s.emptyTitle}>{title}</Text>
+      <Text style={s.emptyMsg}>{message}</Text>
+      {action && onAction && <Button label={action} icon="play" onPress={onAction} style={{ alignSelf: 'stretch', marginTop: 6 }} />}
+    </Card>
+  );
+}
+
+/** Bottom sheet with backdrop, grabber and safe-area padding. */
+export function Sheet({ visible, onClose, children }: { visible: boolean; onClose: () => void; children: React.ReactNode }) {
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <Pressable style={s.sheetBackdrop} onPress={onClose} accessibilityLabel="Close" accessibilityRole="button" />
+      <SafeAreaView edges={['bottom']} style={s.sheet}>
+        <View style={s.grabber} />
+        {children}
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+/** Short, self-dismissing message pill. Render <Toast/> and call show(text). */
+export function useToast() {
+  const [msg, setMsg] = useState<{ text: string; icon?: IconName; key: number } | null>(null);
+  const show = useCallback((text: string, icon?: IconName) => setMsg({ text, icon, key: Date.now() }), []);
+  useEffect(() => {
+    if (!msg) return;
+    const t = setTimeout(() => setMsg(null), 2400);
+    return () => clearTimeout(t);
+  }, [msg]);
+  const Toast = useCallback(
+    ({ bottom = 24 }: { bottom?: number }) =>
+      msg ? (
+        <FadeSlideIn key={msg.key} style={[s.toast, { bottom }]}>
+          <View style={s.toastInner} accessibilityLiveRegion="polite" accessibilityRole="alert">
+            {msg.icon && <MaterialCommunityIcons name={msg.icon} size={18} color={C.live} />}
+            <Text style={s.toastText}>{msg.text}</Text>
+          </View>
+        </FadeSlideIn>
+      ) : null,
+    [msg],
+  );
+  return { show, Toast };
+}
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export function SessionRow({ record, onPress }: { record: SessionRecord; onPress?: () => void }) {
@@ -264,9 +583,10 @@ export function SessionRow({ record, onPress }: { record: SessionRecord; onPress
       disabled={!onPress}
       style={({ pressed }) => [s.row, pressed && onPress && { opacity: 0.9, transform: [{ scale: 0.985 }] }]}
       accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityLabel={`${record.exerciseName}, ${when}, ${amount}, form score ${record.score ?? 'not scored'}`}
     >
-      <View style={s.rowIcon}>
-        <ExerciseIcon id={e.id} size={23} color={C.accent} />
+      <View style={[s.rowIcon, { backgroundColor: tintFor(e.id).bg }]}>
+        <ExerciseIcon id={e.id} size={24} color={tintFor(e.id).ink} />
       </View>
       <View style={{ flex: 1 }}>
         <Text style={s.rowTitle}>{record.exerciseName}</Text>
@@ -281,13 +601,34 @@ export function SessionRow({ record, onPress }: { record: SessionRecord; onPress
 }
 
 const s = StyleSheet.create({
-  caption: { fontSize: 11, letterSpacing: 1.1, fontWeight: '700', color: C.muted },
-  stat: { flex: 1, backgroundColor: C.panel, borderRadius: 16, borderWidth: 1, borderColor: C.line, paddingHorizontal: 12, paddingVertical: 12, gap: 4, ...SHADOW.sm },
+  caption: { fontSize: 12, letterSpacing: 0.6, fontWeight: '800', color: C.muted, flexShrink: 1 },
+  captionRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  captionIcon: { width: 24, height: 24, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  gradCard: { borderRadius: R.xxl, overflow: 'hidden' },
+  stat: { flex: 1, backgroundColor: C.panel, borderRadius: R.lg, borderWidth: 1, borderColor: C.line, paddingHorizontal: 12, paddingVertical: 12, gap: 4, ...SHADOW.sm },
   statSmall: { backgroundColor: C.panel2, borderWidth: 1, borderColor: C.line, borderRadius: 13, paddingHorizontal: 9, paddingVertical: 8, ...SHADOW.sm },
   statHead: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   statValue: { fontSize: 24, fontWeight: '800', color: C.text },
   statValueSmall: { fontSize: 18, fontWeight: '800', color: C.text },
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.48)', alignItems: 'center', justifyContent: 'center', padding: 24 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 38, backgroundColor: C.panel, borderRadius: R.pill, borderWidth: 1, borderColor: C.line, paddingHorizontal: 14, ...SHADOW.sm },
+  chipOn: { backgroundColor: C.accent, borderColor: C.accent, ...SHADOW.accent },
+  chipText: { color: C.muted, fontWeight: '700', fontSize: 13 },
+  stepper: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  stepBtn: { width: 44, height: 44, borderRadius: R.md, backgroundColor: C.panel, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center', ...SHADOW.sm },
+  stepValue: { minWidth: 48, textAlign: 'center', color: C.text, fontSize: 17, fontWeight: '800' },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  sectionAction: { color: C.accent, fontSize: 13, fontWeight: '800' },
+  empty: { alignItems: 'center', gap: S.sm, padding: S.xxl, ...SHADOW.md },
+  emptyIcon: { width: 60, height: 60, borderRadius: R.xl, backgroundColor: C.accentSoft, alignItems: 'center', justifyContent: 'center' },
+  emptyTitle: { ...T.headline, fontSize: 19, textAlign: 'center' },
+  emptyMsg: { color: C.muted, textAlign: 'center', lineHeight: 20 },
+  sheetBackdrop: { flex: 1, backgroundColor: C.backdrop },
+  sheet: { backgroundColor: C.panel, borderTopLeftRadius: R.xxl, borderTopRightRadius: R.xxl, paddingHorizontal: S.xl, paddingTop: 10, paddingBottom: 18, ...SHADOW.lg },
+  grabber: { alignSelf: 'center', width: 42, height: 4, borderRadius: 2, backgroundColor: C.line, marginBottom: 14 },
+  toast: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  toastInner: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.ink, borderRadius: R.pill, paddingHorizontal: 16, paddingVertical: 10, maxWidth: '90%', ...SHADOW.lg },
+  toastText: { color: C.onDark, fontSize: 14, fontWeight: '700' },
+  modalBackdrop: { flex: 1, backgroundColor: C.backdrop, alignItems: 'center', justifyContent: 'center', padding: 24 },
   modalCard: { width: '100%', maxWidth: 360, backgroundColor: C.panel, borderRadius: 24, borderWidth: 1, borderColor: C.line, padding: 22, alignItems: 'center', ...SHADOW.lg },
   modalIcon: { width: 56, height: 56, borderRadius: 18, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
   modalTitle: { color: C.text, fontSize: 20, fontWeight: '900', textAlign: 'center' },
@@ -298,8 +639,8 @@ const s = StyleSheet.create({
   modalBtnDanger: { backgroundColor: C.bad },
   modalBtnOutline: { backgroundColor: C.panel2, borderWidth: 1, borderColor: C.line },
   modalBtnText: { fontSize: 14, fontWeight: '800' },
-  card: { backgroundColor: C.panel, borderRadius: 18, borderWidth: 1, borderColor: C.line, padding: 16, ...SHADOW.sm },
-  btn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 14, paddingHorizontal: 18, minHeight: 50 },
+  card: { backgroundColor: C.panel, borderRadius: R.xl, borderWidth: 1, borderColor: C.line, padding: 16, ...SHADOW.sm },
+  btn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: R.lg, paddingHorizontal: 18, minHeight: 50 },
   btnPrimary: { backgroundColor: C.accent, ...SHADOW.accent },
   btnOutline: { borderWidth: 1, borderColor: C.line, backgroundColor: C.panel, ...SHADOW.sm },
   btnIcon: { width: 50, paddingHorizontal: 0 },

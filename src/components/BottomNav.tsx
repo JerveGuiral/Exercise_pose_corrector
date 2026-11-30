@@ -1,10 +1,11 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { type TabRoute, useNav } from '../navigation';
 import { C, SHADOW } from '../theme';
+import { Text } from './Text';
 
 type TabItem = {
   id: TabRoute;
@@ -14,11 +15,10 @@ type TabItem = {
 };
 
 const TABS: readonly TabItem[] = [
-  { id: 'home', label: 'Home', icon: 'home-variant-outline', activeIcon: 'home-variant' },
-  { id: 'history', label: 'Recent', icon: 'clock-outline', activeIcon: 'clock' },
-  { id: 'bmi', label: 'BMI', icon: 'scale-bathroom', activeIcon: 'scale-bathroom' },
+  { id: 'home', label: 'Today', icon: 'white-balance-sunny', activeIcon: 'white-balance-sunny' },
+  { id: 'plan', label: 'Plan', icon: 'calendar-check-outline', activeIcon: 'calendar-check' },
+  { id: 'history', label: 'Progress', icon: 'chart-line', activeIcon: 'chart-line' },
   { id: 'profile', label: 'Profile', icon: 'account-outline', activeIcon: 'account' },
-  { id: 'settings', label: 'Settings', icon: 'cog-outline', activeIcon: 'cog' },
 ];
 
 export function BottomNav({ active }: { active: TabRoute }) {
@@ -55,8 +55,8 @@ const s = StyleSheet.create({
   wrap: { backgroundColor: C.panel, borderTopWidth: 1, borderColor: C.line, ...SHADOW.md },
   bar: { flexDirection: 'row', paddingHorizontal: 4, paddingTop: 6, paddingBottom: 6 },
   tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3, minHeight: 48 },
-  pill: { paddingHorizontal: 12, paddingVertical: 4, borderRadius: 999 },
+  pill: { paddingHorizontal: 18, paddingVertical: 4, borderRadius: 999 },
   pillOn: { backgroundColor: C.accentSoft },
-  label: { color: C.muted, fontSize: 11, fontWeight: '700' },
+  label: { color: C.muted, fontSize: 12, fontWeight: '700' },
   labelOn: { color: C.accent, fontWeight: '800' },
 });

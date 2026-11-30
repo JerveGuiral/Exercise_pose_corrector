@@ -5,9 +5,24 @@ import { type SessionRecord, type WorkoutSettings, formatDuration } from './mode
 export type Tone = 'info' | 'good' | 'bad';
 export type Signal = 'clean' | 'faulty' | 'partial' | 'setDone' | 'workoutDone';
 
+/** One captured skeleton frame: [x, y, score] × 17 flattened, plus the joints flagged red. */
+export type ClipFrame = { pts: number[]; hl: number[] };
+/** A recorded rep as skeleton frames only. No video is ever stored. */
+export type RepClip = { score: number; faults: string[]; frames: ClipFrame[] };
+
+/** Skeleton capture rate for rep replays (~15 fps) and per-rep cap (~6 s). */
+const CLIP_FRAME_MS = 66;
+const CLIP_MAX_FRAMES = 90;
+const CLIP_LEAD_FRAMES = 6;
+
 /** Frames a fault must persist before it counts, to ignore tracking jitter. */
 const FAULT_FRAMES = 4;
-const SMOOTHING = 0.5;
+/** Keypoint smoothing: steady when still, responsive when moving (alpha grows with motion). */
+const SMOOTH_MIN = 0.35;
+const SMOOTH_MAX = 0.9;
+const SMOOTH_GAIN = 3;
+/** The screen around the camera refreshes at most this often; the skeleton itself updates every frame. */
+const UI_FRAME_MS = 120;
 
 /**
  * Turns a stream of body keypoints into reps, holds, scores and coaching.
@@ -47,8 +62,21 @@ export class WorkoutEngine {
   highlighted = new Set<number>();
   activeFaults = new Set<string>();
   labels: AngleLabel[] = [];
-  /** Increments on every change; used by React's useSyncExternalStore. */
+  /** True when the exercise can judge the current frame (the person is in position). */
+  positioned = false;
+  /** Increments on every change (every camera frame); drives the live skeleton. */
   version = 0;
+  /** Increments at most every UI_FRAME_MS, or right away when something visible changes. */
+  uiVersion = 0;
+  private lastUiMs = -1e9;
+  private uiDirty = true;
+
+  // Rep replays
+  bestClip: RepClip | null = null;
+  worstClip: RepClip | null = null;
+  private repFrames: ClipFrame[] = [];
+  private leadFrames: ClipFrame[] = [];
+  private lastCaptureMs = -1e9;
 
   // Rep state machine
   private moving = false;
@@ -86,9 +114,16 @@ export class WorkoutEngine {
   };
 
   getVersion = (): number => this.version;
+  getUiVersion = (): number => this.uiVersion;
 
-  private emit(): void {
+  /** `force` = a user action or state change that the screen must show immediately. */
+  private emit(force = true): void {
     this.version++;
+    if (force || this.uiDirty || this.clockMs - this.lastUiMs >= UI_FRAME_MS) {
+      this.uiVersion++;
+      this.lastUiMs = this.clockMs;
+      this.uiDirty = false;
+    }
     this.listeners.forEach((fn) => fn());
   }
 
@@ -206,6 +241,9 @@ export class WorkoutEngine {
     this.faultFrames = {};
     this.lastCalloutSec = -1;
     this.monitorDoneSaid = false;
+    this.bestClip = this.worstClip = null;
+    this.repFrames = [];
+    this.leadFrames = [];
     this.setBanner('Tap Start when you are in position', 'info');
     this.emit();
   }
@@ -254,6 +292,7 @@ export class WorkoutEngine {
     if (!raw) {
       this.prev = null;
       this.points = null;
+      this.positioned = false;
       this.lostFrames++;
       if (this.lostFrames >= 5) {
         this.moving = false;
@@ -263,7 +302,7 @@ export class WorkoutEngine {
         this.restFrames = 0;
       }
       if (!this.resting) this.setBanner('No one detected. Step into the frame', 'info');
-      this.emit();
+      this.emit(false);
       return;
     }
 
@@ -271,12 +310,14 @@ export class WorkoutEngine {
     const p = this.smooth(raw);
     this.points = p;
     const r = this.exercise.read(p, this.ctx);
+    if (this.positioned !== !r.need) this.uiDirty = true;
+    this.positioned = !r.need;
     if (r.need) {
       this.faultFrames = {};
       this.moveFrames = 0;
       this.restFrames = 0;
       if (!this.resting) this.setBanner(r.need, 'info');
-      this.emit();
+      this.emit(false);
       return;
     }
 
@@ -294,25 +335,57 @@ export class WorkoutEngine {
       } else if (!this.counting) {
         this.setBanner('Ready. Tap Start', 'info');
       }
-      if (this.exercise.kind === 'reps') this.stepReps(r, active);
+      if (this.exercise.kind === 'reps') {
+        this.capture(p);
+        this.stepReps(r, active);
+      }
       else if (this.exercise.kind === 'hold') this.stepHold(active, dt);
       else this.stepMonitor(active, dt);
     }
-    this.emit();
+    this.emit(false);
   }
 
   // ---------------------------------------------------------------- internals
 
   private smooth(raw: Pt[]): Pt[] {
     const prev = this.prev;
-    if (!prev || prev.length !== raw.length) return (this.prev = raw);
+    if (!prev || prev.length !== raw.length) {
+      this.uiDirty = true; // person (re)appeared
+      return (this.prev = raw);
+    }
+    // Movement is measured in shoulder-widths so it works at any distance from the camera.
+    const scale = Math.max(Math.hypot(raw[5].x - raw[6].x, raw[5].y - raw[6].y), 40);
     const out = raw.map((q, i) => {
       const o = prev[i];
       // Don't drag a point toward a position it never had (low-confidence jumps).
       if (o.v < 0.1) return q;
-      return { x: o.x + SMOOTHING * (q.x - o.x), y: o.y + SMOOTHING * (q.y - o.y), v: q.v };
+      const moved = Math.hypot(q.x - o.x, q.y - o.y) / scale;
+      const a = Math.min(SMOOTH_MAX, SMOOTH_MIN + moved * SMOOTH_GAIN);
+      return { x: o.x + a * (q.x - o.x), y: o.y + a * (q.y - o.y), v: q.v };
     });
     return (this.prev = out);
+  }
+
+  /** Records skeleton frames during a rep (plus a short lead-in) for the summary replay. */
+  private capture(p: Pt[]): void {
+    if (!this.counting || this.clockMs - this.lastCaptureMs < CLIP_FRAME_MS) return;
+    this.lastCaptureMs = this.clockMs;
+    const pts: number[] = [];
+    for (const q of p) pts.push(Math.round(q.x * 10) / 10, Math.round(q.y * 10) / 10, Math.round(q.v * 100) / 100);
+    const f: ClipFrame = { pts, hl: [...this.highlighted] };
+    if (this.moving) {
+      if (this.repFrames.length < CLIP_MAX_FRAMES) this.repFrames.push(f);
+    } else {
+      this.leadFrames.push(f);
+      if (this.leadFrames.length > CLIP_LEAD_FRAMES) this.leadFrames.shift();
+    }
+  }
+
+  private keepClip(score: number): void {
+    if (this.repFrames.length < 3) return;
+    const clip: RepClip = { score, faults: [...this.repFaults], frames: this.repFrames };
+    if (!this.bestClip || score > this.bestClip.score) this.bestClip = clip;
+    if (!this.worstClip || score < this.worstClip.score) this.worstClip = clip;
   }
 
   private persist(faults: Fault[]): Fault[] {
@@ -341,6 +414,8 @@ export class WorkoutEngine {
           this.maxProg = this.rom;
           this.moveFrames = 0;
           this.repFaults.clear();
+          this.repFrames = [...this.leadFrames];
+          this.leadFrames = [];
         }
       } else {
         this.moveFrames = 0;
@@ -387,6 +462,7 @@ export class WorkoutEngine {
     this.reps++;
     this.setReps++;
     this.scores.push(score);
+    this.keepClip(score);
     this.repFaults.forEach((id) => (this.tally[id] = (this.tally[id] ?? 0) + 1));
     if (n === 0) {
       this.setBanner(`Rep ${this.setReps} · clean rep`, 'good');
@@ -496,6 +572,7 @@ export class WorkoutEngine {
   }
 
   private setBanner(msg: string, tone: Tone): void {
+    if (msg !== this.banner || tone !== this.tone) this.uiDirty = true;
     this.banner = msg;
     this.tone = tone;
   }

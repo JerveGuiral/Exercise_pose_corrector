@@ -65,6 +65,18 @@ Use a **real phone**. Emulators don't have a real camera, and the GPU resizer ne
 | Skeleton is offset or mirrored the wrong way | In `WorkoutScreen.tsx`, change `mirrored={facing === 'front'}` to `mirrored={facing === 'back'}`. |
 | Build errors about `react-native-worklets` | Make sure `npm run setup` finished, then run `npx expo prebuild --clean` and build again. |
 
+### Online features (optional)
+
+Accounts, cloud backup, and friend challenges use [Supabase](https://supabase.com). The app works fully offline without them. The project URL and publishable key are in `src/config.ts`. The publishable key is meant to ship in the app. Database access rules protect the data.
+
+One-time setup in the Supabase dashboard:
+
+1. **Create the tables.** Open **SQL Editor**, then **New query**. Paste all of `supabase/schema.sql` and click **Run**.
+2. **Send a 6-digit code instead of a link.** Open **Authentication**, then **Emails**, then **Magic Link**. Add `{{ .Token }}` to the email body, for example: `Your Posture Pal code is {{ .Token }}`.
+3. **Optional, before real users:** Supabase's built-in email sender only allows a few emails per hour. Add your own email provider under **Authentication**, then **SMTP**.
+
+Only session summaries are uploaded: scores, rep counts and fault counts. Video and body keypoints never leave the phone. Rep replays stay on the device.
+
 ## How to film yourself
 
 | Exercise | Camera position |

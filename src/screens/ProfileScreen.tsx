@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import React, { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BottomNav } from '../components/BottomNav';
@@ -9,8 +9,10 @@ import { Button, Caption, Card, FadeSlideIn, StatTile } from '../components/ui';
 import { exerciseById } from '../core/exercises';
 import { type AvatarStyle, type FitnessGoal, type SessionRecord, type UserProfile, computeBmi } from '../core/models';
 import { useNav } from '../navigation';
+import { useUser } from '../services/cloud';
 import { loadHistory } from '../services/storage';
 import { C, SHADOW, scoreColor } from '../theme';
+import { Text, TextInput } from '../components/Text';
 
 const GOALS: ReadonlyArray<{ id: FitnessGoal; label: string; icon: React.ComponentProps<typeof MaterialCommunityIcons>['name'] }> = [
   { id: 'posture', label: 'Improve Posture', icon: 'human-handsup' },
@@ -31,6 +33,7 @@ export function ProfileScreen() {
   const { profile, updateProfile } = nav;
   const [history, setHistory] = useState<SessionRecord[]>([]);
   const [editing, setEditing] = useState(false);
+  const user = useUser();
 
   useEffect(() => {
     loadHistory().then(setHistory);
@@ -53,7 +56,7 @@ export function ProfileScreen() {
         <FadeSlideIn delay={20}>
           <Card style={s.profileCard}>
             <Mascot size={82} mood="happy" theme={profile.avatar} />
-            <Text style={s.name}>{profile.name || 'Posture Pal User'}</Text>
+            <Text style={s.name}>{profile.name.trim() || 'Add your name'}</Text>
             <View style={s.goalPill}>
               <MaterialCommunityIcons name={goalInfo.icon} size={15} color={C.accent} />
               <Text style={s.goalText}>{goalInfo.label}</Text>
@@ -90,7 +93,26 @@ export function ProfileScreen() {
         </FadeSlideIn>
 
         <FadeSlideIn delay={190}>
-          <Button label="View Recent Sessions" icon="history" variant="outline" onPress={() => nav.switchTab('history')} />
+          <Card style={s.menu}>
+            <MenuRow icon="scale-bathroom" label="Body & BMI" hint={bmi ? `${bmi.value.toFixed(1)} · ${bmi.category}` : 'Add height & weight'} onPress={() => nav.push({ name: 'bmi' })} />
+            <View style={s.divider} />
+            <MenuRow icon="chart-line" label="Progress & history" hint={`${history.length} sessions saved`} onPress={() => nav.switchTab('history')} />
+            <View style={s.divider} />
+            <MenuRow icon="cog-outline" label="Settings" hint="Targets, reminders, hands-free" onPress={() => nav.push({ name: 'settings' })} />
+          </Card>
+        </FadeSlideIn>
+
+        <FadeSlideIn delay={230}>
+          <Card style={s.menu}>
+            <MenuRow icon="trophy-outline" label="Friends & challenges" hint="Weekly clean-rep leaderboards" onPress={() => nav.push({ name: 'challenges' })} />
+            <View style={s.divider} />
+            <MenuRow
+              icon={user ? 'cloud-check-outline' : 'cloud-upload-outline'}
+              label="Account & backup"
+              hint={user ? `Signed in as ${user.email}` : 'Optional. Back up and sync your progress'}
+              onPress={() => nav.push({ name: 'account' })}
+            />
+          </Card>
         </FadeSlideIn>
       </ScrollView>
 
@@ -98,6 +120,26 @@ export function ProfileScreen() {
 
       <BottomNav active="profile" />
     </SafeAreaView>
+  );
+}
+
+function MenuRow({ icon, label, hint, onPress }: { icon: React.ComponentProps<typeof MaterialCommunityIcons>['name']; label: string; hint: string; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${label}. ${hint}`}
+      style={({ pressed }) => [s.menuRow, pressed && { opacity: 0.7 }]}
+    >
+      <View style={s.summaryIcon}>
+        <MaterialCommunityIcons name={icon} size={20} color={C.accent} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={s.summaryLabel}>{label}</Text>
+        <Text style={s.summarySub}>{hint}</Text>
+      </View>
+      <MaterialCommunityIcons name="chevron-right" size={22} color={C.muted} />
+    </Pressable>
   );
 }
 
@@ -127,6 +169,7 @@ function EditProfileModal({
   const [weight, setWeight] = useState(String(profile.weightKg));
   const [goal, setGoal] = useState<FitnessGoal>(profile.goal);
   const [avatar, setAvatar] = useState<AvatarStyle>(profile.avatar);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (visible) {
@@ -136,6 +179,7 @@ function EditProfileModal({
       setWeight(String(profile.weightKg));
       setGoal(profile.goal);
       setAvatar(profile.avatar);
+      setError(null);
     }
   }, [visible, profile]);
 
@@ -143,11 +187,16 @@ function EditProfileModal({
     const parsedAge = parseInt(age, 10);
     const parsedH = parseInt(height, 10);
     const parsedW = parseInt(weight, 10);
+    if (age.trim() && !(parsedAge > 5 && parsedAge < 120)) return setError('Age should be between 6 and 119, or left empty.');
+    if (!(parsedH >= 110 && parsedH <= 230)) return setError('Height should be between 110 and 230 cm.');
+    if (!(parsedW >= 30 && parsedW <= 200)) return setError('Weight should be between 30 and 200 kg.');
+    setError(null);
     onSave({
-      name: name.trim() || 'Alex',
-      age: Number.isFinite(parsedAge) && parsedAge > 5 && parsedAge < 120 ? parsedAge : null,
-      heightCm: Number.isFinite(parsedH) ? Math.max(110, Math.min(230, parsedH)) : profile.heightCm,
-      weightKg: Number.isFinite(parsedW) ? Math.max(30, Math.min(200, parsedW)) : profile.weightKg,
+      ...profile,
+      name: name.trim(),
+      age: age.trim() ? parsedAge : null,
+      heightCm: parsedH,
+      weightKg: parsedW,
       goal,
       avatar,
     });
@@ -173,7 +222,14 @@ function EditProfileModal({
                 {AVATARS.map((a) => {
                   const on = avatar === a.id;
                   return (
-                    <Pressable key={a.id} onPress={() => setAvatar(a.id)} style={[s.swatchBtn, on && s.swatchBtnOn]}>
+                    <Pressable
+                      key={a.id}
+                      onPress={() => setAvatar(a.id)}
+                      style={[s.swatchBtn, on && s.swatchBtnOn]}
+                      accessibilityRole="radio"
+                      accessibilityLabel={`${a.label} avatar`}
+                      accessibilityState={{ selected: on }}
+                    >
                       <View style={[s.swatchDot, { backgroundColor: a.swatch }]} />
                       <Text style={[s.swatchTxt, on && { color: C.text }]}>{a.label}</Text>
                     </Pressable>
@@ -203,12 +259,19 @@ function EditProfileModal({
             </View>
 
             <View style={{ gap: 8 }}>
-              <Caption>Primary goal</Caption>
+              <Caption icon="flag-outline">Primary goal</Caption>
               <View style={s.goalGrid}>
                 {GOALS.map((g) => {
                   const on = goal === g.id;
                   return (
-                    <Pressable key={g.id} onPress={() => setGoal(g.id)} style={[s.goalOption, on && s.goalOptionOn]}>
+                    <Pressable
+                      key={g.id}
+                      onPress={() => setGoal(g.id)}
+                      style={[s.goalOption, on && s.goalOptionOn]}
+                      accessibilityRole="radio"
+                      accessibilityLabel={g.label}
+                      accessibilityState={{ selected: on }}
+                    >
                       <MaterialCommunityIcons name={g.icon} size={17} color={on ? C.accentInk : C.accent} />
                       <Text style={[s.goalOptionTxt, on && { color: C.accentInk }]}>{g.label}</Text>
                     </Pressable>
@@ -217,6 +280,13 @@ function EditProfileModal({
               </View>
             </View>
           </ScrollView>
+
+          {error && (
+            <View style={s.error} accessibilityLiveRegion="polite">
+              <MaterialCommunityIcons name="alert-circle-outline" size={18} color={C.bad} />
+              <Text style={s.errorText}>{error}</Text>
+            </View>
+          )}
 
           <View style={s.sheetFooter}>
             <Button label="Cancel" variant="outline" onPress={onClose} style={{ flex: 1 }} />
@@ -248,7 +318,12 @@ const s = StyleSheet.create({
   summaryLabel: { color: C.text, fontSize: 15, fontWeight: '700' },
   summarySub: { color: C.muted, fontSize: 12, marginTop: 1 },
   summaryNum: { color: C.accent, fontSize: 24, fontWeight: '900' },
-  backdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.45)' },
+  menu: { paddingVertical: 4, ...SHADOW.md },
+  menuRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, minHeight: 56 },
+  divider: { height: 1, backgroundColor: C.line },
+  error: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.badSoft, borderRadius: 12, padding: 10, marginTop: 12 },
+  errorText: { flex: 1, color: C.badInk, fontSize: 13, fontWeight: '700' },
+  backdrop: { flex: 1, backgroundColor: C.backdrop },
   sheet: { backgroundColor: C.panel, borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 18, ...SHADOW.lg },
   grabber: { alignSelf: 'center', width: 42, height: 4, borderRadius: 2, backgroundColor: C.line, marginBottom: 14 },
   sheetHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },

@@ -1,18 +1,54 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, Easing, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Svg, { Circle } from 'react-native-svg';
 
+import { Confetti } from '../components/Confetti';
 import { Mascot } from '../components/Mascot';
-import { Button, Caption, Card, FadeSlideIn, Header, RepBars, StatTile } from '../components/ui';
+import { ShareSheet } from '../components/ShareCard';
+import { SkeletonReplay } from '../components/SkeletonReplay';
+import { Button, Caption, Card, FadeSlideIn, Header, ProgressRing, RepBars, StatTile } from '../components/ui';
 import { exerciseById } from '../core/exercises';
+import { BADGES, computeStreak } from '../core/habits';
+import { describeStep, estimateMinutes, fixRoutineFor } from '../core/routines';
+import { ACCESSORIES, accessoryFor, xpGain } from '../core/xp';
 import { type SessionRecord, formatDuration } from '../core/models';
 import { TIPS } from '../core/tips';
-import { useNav } from '../navigation';
+import { type RoutineRun, useNav } from '../navigation';
+import { type ReplayData, loadHistory, loadReplay } from '../services/storage';
 import { C, SHADOW, scoreColor, tabular } from '../theme';
+import { Text } from '../components/Text';
 
-export function SummaryScreen({ record }: { record: SessionRecord }) {
+export function SummaryScreen({
+  record,
+  fromHistory,
+  newBadges,
+  run,
+  levelUps,
+}: {
+  record: SessionRecord;
+  fromHistory?: boolean;
+  newBadges?: string[];
+  run?: RoutineRun;
+  levelUps?: string[];
+}) {
+  const unlocked = BADGES.filter((b) => newBadges?.includes(b.id));
+  const [replay, setReplay] = useState<ReplayData | null>(null);
+  const [replayW, setReplayW] = useState(0);
+  const [sharing, setSharing] = useState(false);
+  const [xp, setXp] = useState<ReturnType<typeof xpGain> | null>(null);
+  useEffect(() => {
+    if (fromHistory) return;
+    loadHistory().then((h) => setXp(xpGain(h.filter((r) => r.id !== record.id), record)));
+  }, [record, fromHistory]);
+  const [streak, setStreak] = useState(0);
+  useEffect(() => {
+    loadHistory().then((h) => setStreak(computeStreak(h).days));
+  }, []);
+  useEffect(() => {
+    loadReplay(record.id).then(setReplay);
+  }, [record.id]);
   const nav = useNav();
   const e = exerciseById(record.exerciseId);
   const s = record.score;
@@ -24,13 +60,45 @@ export function SummaryScreen({ record }: { record: SessionRecord }) {
   const amountLabel = e.kind === 'reps' ? 'Reps' : e.kind === 'hold' ? 'Held' : 'Tracked';
   const amount = e.kind === 'reps' ? String(record.amount) : formatDuration(record.amount * 1000);
 
+  // Compare with earlier sessions of the same exercise.
+  const [earlier, setEarlier] = useState<SessionRecord[] | null>(null);
+  useEffect(() => {
+    loadHistory().then((all) =>
+      setEarlier(all.filter((r) => r.exerciseId === record.exerciseId && r.id !== record.id && r.date < record.date)),
+    );
+  }, [record]);
+  const last = earlier?.[0];
+  const prevBest = earlier?.reduce<number | null>((m, r) => (r.score != null && (m == null || r.score > m) ? r.score : m), null) ?? null;
+  const isBest = s != null && earlier != null && earlier.length > 0 && (prevBest == null || s > prevBest);
+  const scoreDelta = s != null && last?.score != null ? s - last.score : null;
+  const amountDelta = last ? record.amount - last.amount : null;
+  const goHome = () => (fromHistory ? nav.back() : nav.switchTab(run?.plan ? 'plan' : 'home'));
+  const fix = e.kind === 'monitor' && (faults.length > 0 || (s != null && s < 85)) ? fixRoutineFor(record) : null;
+  const startFix = () => {
+    if (!fix) return;
+    nav.replace({ name: 'workout', exerciseId: fix.steps[0].exerciseId, run: { routine: fix, index: 0 } });
+  };
+  const showWorst = replay?.worst && replay.best && replay.worst.score < replay.best.score;
+  const levelUp = !!xp && xp.after.level > xp.before.level;
+  const newOutfit = levelUp && accessoryFor(xp!.after.level) !== accessoryFor(xp!.before.level) ? ACCESSORIES.find((a) => a.id === accessoryFor(xp!.after.level)) : null;
+  const celebrate = !fromHistory && (isBest || unlocked.length > 0 || levelUp || (s ?? 0) >= 85);
+  useEffect(() => {
+    if (celebrate) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+  }, [celebrate]);
+
   return (
     <SafeAreaView style={st.screen} edges={['top', 'left', 'right', 'bottom']}>
-      <Header title={e.name} onBack={nav.back} />
+      <Header
+        title={e.name}
+        onBack={goHome}
+        right={
+          <Button icon="share-variant" variant="outline" onPress={() => setSharing(true)} accessibilityLabel="Share this session" />
+        }
+      />
       <ScrollView contentContainerStyle={st.content} showsVerticalScrollIndicator={false}>
         <FadeSlideIn delay={20}>
           <Card style={st.hero}>
-            <Mascot size={62} mood={s == null || s >= 75 ? 'proud' : 'coaching'} theme={nav.profile.avatar} />
+            <Mascot size={72} mood={celebrate ? 'cheer' : s == null || s >= 75 ? 'proud' : 'coaching'} theme={nav.profile.avatar} />
             <View style={{ flex: 1, gap: 3 }}>
               <Caption>Session summary</Caption>
               <Text style={st.headline}>{headline}</Text>
@@ -38,6 +106,97 @@ export function SummaryScreen({ record }: { record: SessionRecord }) {
             <ScoreRing score={s} />
           </Card>
         </FadeSlideIn>
+
+        {xp && xp.gained > 0 && (
+          <FadeSlideIn delay={30}>
+            <XpCard xp={xp} />
+          </FadeSlideIn>
+        )}
+
+        {levelUp && (
+          <FadeSlideIn delay={35}>
+            <View style={st.levelCard} accessibilityRole="alert">
+              <Mascot size={84} mood="cheer" theme={nav.profile.avatar} accessory={accessoryFor(xp!.after.level)} />
+              <View style={{ flex: 1 }}>
+                <Text style={st.levelTitle}>Pip reached level {xp!.after.level}!</Text>
+                <Text style={st.levelSub}>{newOutfit ? `New outfit unlocked: ${newOutfit.name} ✨` : 'You two are getting stronger together 💪'}</Text>
+              </View>
+            </View>
+          </FadeSlideIn>
+        )}
+
+        {run && (
+          <FadeSlideIn delay={40}>
+            <View style={st.done} accessibilityRole="alert">
+              <MaterialCommunityIcons name="check-decagram" size={26} color={C.good} />
+              <View style={{ flex: 1 }}>
+                <Text style={st.pbTitle}>{run.plan ? 'Plan session complete!' : `${run.routine.title} complete!`}</Text>
+                <Text style={st.pbSub}>
+                  {run.routine.steps.length} exercises done. This screen shows your last one, {e.name.toLowerCase()}.
+                </Text>
+              </View>
+            </View>
+          </FadeSlideIn>
+        )}
+
+        {levelUps && levelUps.length > 0 && (
+          <FadeSlideIn delay={45}>
+            <View style={st.levelUp} accessibilityRole="alert">
+              <MaterialCommunityIcons name="arrow-up-bold-circle" size={26} color={C.accent} />
+              <View style={{ flex: 1 }}>
+                <Text style={st.pbTitle}>Level up!</Text>
+                <Text style={st.pbSub}>
+                  Two clean sessions in a row on {levelUps.map((id) => exerciseById(id).name.toLowerCase()).join(', ')}. Your plan targets go up next time.
+                </Text>
+              </View>
+            </View>
+          </FadeSlideIn>
+        )}
+
+        {isBest && (
+          <FadeSlideIn delay={50}>
+            <View style={st.pb} accessibilityRole="alert">
+              <MaterialCommunityIcons name="trophy" size={24} color={C.warn} />
+              <View style={{ flex: 1 }}>
+                <Text style={st.pbTitle}>New personal best!</Text>
+                <Text style={st.pbSub}>
+                  Your best {e.shortName.toLowerCase()} form yet{prevBest != null ? ` (previous best ${prevBest})` : ''}.
+                </Text>
+              </View>
+            </View>
+          </FadeSlideIn>
+        )}
+
+        {unlocked.length > 0 && (
+          <FadeSlideIn delay={55}>
+            <Card style={{ gap: 10 }}>
+              <Caption>{unlocked.length === 1 ? 'Badge unlocked' : 'Badges unlocked'}</Caption>
+              {unlocked.map((b) => (
+                <View key={b.id} style={st.badge} accessible accessibilityLabel={`Badge unlocked: ${b.title}. ${b.description}`}>
+                  <View style={st.badgeIcon}>
+                    <MaterialCommunityIcons name={b.icon as React.ComponentProps<typeof MaterialCommunityIcons>['name']} size={24} color={C.accentInk} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={st.faultTitle}>{b.title}</Text>
+                    <Text style={st.pbSub}>{b.description}</Text>
+                  </View>
+                </View>
+              ))}
+            </Card>
+          </FadeSlideIn>
+        )}
+
+        {last && (scoreDelta != null || amountDelta != null) && (
+          <FadeSlideIn delay={60}>
+            <Card style={st.compare}>
+              <Caption icon="compare-horizontal">Vs last time</Caption>
+              <View style={st.compareRow}>
+                {scoreDelta != null && <Delta label="Form" value={scoreDelta} />}
+                {amountDelta != null && <Delta label={amountLabel} value={amountDelta} format={e.kind === 'reps' ? undefined : (v) => `${v}s`} />}
+              </View>
+            </Card>
+          </FadeSlideIn>
+        )}
 
         <FadeSlideIn delay={80}>
           <View style={st.row}>
@@ -50,15 +209,69 @@ export function SummaryScreen({ record }: { record: SessionRecord }) {
         {record.repScores?.length > 0 && (
           <FadeSlideIn delay={130}>
             <Card style={{ gap: 10 }}>
-              <Caption>Score per rep</Caption>
+              <Caption icon="chart-bar">Score per rep</Caption>
               <RepBars scores={record.repScores} height={84} max={40} />
             </Card>
           </FadeSlideIn>
         )}
 
+        {replay?.best && (
+          <FadeSlideIn delay={150}>
+            <Card style={{ gap: 10 }}>
+              <Caption icon="motion-play-outline">Replay your form</Caption>
+              <View style={st.replayRow} onLayout={(ev) => setReplayW(ev.nativeEvent.layout.width)}>
+                {replayW > 0 && (
+                  <>
+                    <SkeletonReplay
+                      clip={replay.best}
+                      mirrored={replay.mirrored}
+                      label="Best rep"
+                      width={showWorst ? (replayW - 10) / 2 : replayW}
+                      height={showWorst ? 220 : 240}
+                    />
+                    {showWorst && replay.worst && (
+                      <SkeletonReplay clip={replay.worst} mirrored={replay.mirrored} label="Needs work" width={(replayW - 10) / 2} height={220} />
+                    )}
+                  </>
+                )}
+              </View>
+              <Text style={st.muted}>
+                {showWorst && replay.worst?.faults.length
+                  ? `Red joints show where your form slipped: ${replay.worst.faults.map((f) => (e.faults[f] ?? f).toLowerCase()).join(', ')}.`
+                  : 'Only your skeleton is saved, never video.'}
+              </Text>
+            </Card>
+          </FadeSlideIn>
+        )}
+
+        {fix && (
+          <FadeSlideIn delay={170}>
+            <View style={st.fix}>
+              <View style={st.fixHead}>
+                <View style={st.fixIcon}>
+                  <MaterialCommunityIcons name="auto-fix" size={24} color={C.accentInk} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={st.fixCaption}>FIX IT NOW · ABOUT {estimateMinutes(fix.steps)} MIN</Text>
+                  <Text style={st.fixTitle}>{fix.title}</Text>
+                </View>
+              </View>
+              <Text style={st.fixWhy}>{fix.why}</Text>
+              <View style={{ gap: 4 }}>
+                {fix.steps.map((stp, i) => (
+                  <Text key={i} style={st.fixStep}>
+                    {i + 1}. {exerciseById(stp.exerciseId).name} · {describeStep(stp)}
+                  </Text>
+                ))}
+              </View>
+              <Button label="Start the fix" icon="play" variant="outline" onPress={startFix} />
+            </View>
+          </FadeSlideIn>
+        )}
+
         <FadeSlideIn delay={180}>
           <View style={{ gap: 10 }}>
-            <Caption>Focus next time</Caption>
+            <Caption icon="target">Focus next time</Caption>
             {faults.length === 0 ? (
               <Card style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
                 <MaterialCommunityIcons name="check-decagram" size={22} color={C.good} />
@@ -82,37 +295,61 @@ export function SummaryScreen({ record }: { record: SessionRecord }) {
         <FadeSlideIn delay={230}>
           <View style={st.footer}>
             <Button label="Train again" icon="replay" variant="outline" onPress={() => nav.replace({ name: 'workout', exerciseId: e.id })} style={{ flex: 1 }} />
-            <Button label="Done" onPress={nav.back} style={{ flex: 1 }} />
+            <Button label="Done" onPress={goHome} style={{ flex: 1 }} />
           </View>
         </FadeSlideIn>
       </ScrollView>
+      {celebrate && <Confetti />}
+      <ShareSheet visible={sharing} onClose={() => setSharing(false)} record={record} streak={streak} avatar={nav.profile.avatar} />
     </SafeAreaView>
   );
 }
 
 function ScoreRing({ score }: { score: number | null }) {
-  const size = 96, stroke = 8, r = (size - stroke) / 2, circ = 2 * Math.PI * r;
   const color = scoreColor(score);
   return (
-    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-      <Svg width={size} height={size} style={StyleSheet.absoluteFill}>
-        <Circle cx={size / 2} cy={size / 2} r={r} stroke={C.panel2} strokeWidth={stroke} fill="none" />
-        <Circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          stroke={color}
-          strokeWidth={stroke}
-          fill="none"
-          strokeDasharray={`${circ} ${circ}`}
-          strokeDashoffset={circ * (1 - (score ?? 0) / 100)}
-          strokeLinecap="round"
-          rotation={-90}
-          origin={`${size / 2}, ${size / 2}`}
-        />
-      </Svg>
+    <ProgressRing progress={(score ?? 0) / 100} color={color} accessibilityLabel={score == null ? 'Form not scored' : `Form score ${score} out of 100`}>
       <Text style={[{ color, fontSize: 30, fontWeight: '900' }, tabular]}>{score ?? '–'}</Text>
       <Caption>Form</Caption>
+    </ProgressRing>
+  );
+}
+
+/** "+45 XP" with the level bar filling from where it was to where it is now. */
+function XpCard({ xp }: { xp: ReturnType<typeof xpGain> }) {
+  const fill = useRef(new Animated.Value(xp.after.level > xp.before.level ? 0 : xp.before.progress)).current;
+  useEffect(() => {
+    Animated.timing(fill, { toValue: xp.after.progress, duration: 1100, delay: 300, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+  }, [fill, xp]);
+  const width = fill.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] });
+  return (
+    <View style={st.xpCard} accessible accessibilityLabel={`Plus ${xp.gained} XP. Level ${xp.after.level}, ${xp.after.into} of ${xp.after.need}.`}>
+      <View style={st.xpHead}>
+        <Text style={[st.xpGain, tabular]}>+{xp.gained} XP</Text>
+        <View style={st.xpLvl}>
+          <MaterialCommunityIcons name="star-four-points" size={12} color={C.xpInk} />
+          <Text style={st.xpLvlText}>Lv {xp.after.level}</Text>
+        </View>
+      </View>
+      <View style={st.xpBar}>
+        <Animated.View style={[st.xpFill, { width }]} />
+      </View>
+      <Text style={st.xpNote}>
+        {xp.after.need - xp.after.into} XP to level {xp.after.level + 1}
+      </Text>
+    </View>
+  );
+}
+
+function Delta({ label, value, format }: { label: string; value: number; format?: (v: number) => string }) {
+  const up = value > 0;
+  const color = value === 0 ? C.muted : up ? C.good : C.warn;
+  const text = `${up ? '+' : ''}${format ? format(value) : value}`;
+  return (
+    <View style={st.delta} accessible accessibilityLabel={`${label} ${value === 0 ? 'same as' : up ? 'up' : 'down'} ${Math.abs(value)} vs last time`}>
+      <MaterialCommunityIcons name={value === 0 ? 'minus' : up ? 'arrow-up-bold' : 'arrow-down-bold'} size={18} color={color} />
+      <Text style={[st.deltaValue, tabular, { color }]}>{value === 0 ? 'Same' : text}</Text>
+      <Text style={st.deltaLabel}>{label}</Text>
     </View>
   );
 }
@@ -128,4 +365,35 @@ const st = StyleSheet.create({
   faultHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   faultTitle: { flex: 1, color: C.text, fontSize: 16, fontWeight: '800' },
   footer: { flexDirection: 'row', gap: 8, marginTop: 6 },
+  pb: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.warnSoft, borderRadius: 18, borderWidth: 1, borderColor: C.warn, padding: 14 },
+  pbTitle: { color: C.text, fontSize: 17, fontWeight: '900' },
+  pbSub: { color: C.muted, fontSize: 13, marginTop: 1 },
+  compare: { gap: 10 },
+  xpCard: { backgroundColor: C.xpSoft, borderRadius: 22, padding: 16, gap: 10 },
+  xpHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  xpGain: { color: C.xpInk, fontSize: 28, fontWeight: '900' },
+  xpLvl: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: C.xp, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  xpLvlText: { color: C.xpInk, fontSize: 13, fontWeight: '900' },
+  xpBar: { height: 12, borderRadius: 6, backgroundColor: C.panel, overflow: 'hidden' },
+  xpFill: { height: '100%', borderRadius: 6, backgroundColor: C.xp },
+  xpNote: { color: C.xpInk, fontSize: 13, fontWeight: '700' },
+  levelCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.lemon, borderRadius: 22, padding: 14, borderWidth: 2, borderColor: C.gold },
+  levelTitle: { color: C.text, fontSize: 19, fontWeight: '900' },
+  levelSub: { color: C.lemonInk, fontSize: 14, fontWeight: '700', marginTop: 2 },
+  done: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.goodSoft, borderRadius: 18, borderWidth: 1, borderColor: C.good, padding: 14 },
+  levelUp: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.accentSoft, borderRadius: 18, borderWidth: 1, borderColor: C.accent, padding: 14 },
+  replayRow: { flexDirection: 'row', gap: 10 },
+  fix: { backgroundColor: C.accent, borderRadius: 22, padding: 18, gap: 12, ...SHADOW.accent },
+  fixHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  fixIcon: { width: 48, height: 48, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' },
+  fixCaption: { color: 'rgba(255,255,255,0.85)', fontSize: 11, fontWeight: '800', letterSpacing: 1 },
+  fixTitle: { color: C.accentInk, fontSize: 20, fontWeight: '900' },
+  fixWhy: { color: 'rgba(255,255,255,0.92)', fontSize: 14, lineHeight: 20 },
+  fixStep: { color: C.accentInk, fontSize: 14, fontWeight: '700' },
+  badge: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  badgeIcon: { width: 46, height: 46, borderRadius: 23, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center', ...SHADOW.accent },
+  compareRow: { flexDirection: 'row', gap: 10 },
+  delta: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.panel2, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
+  deltaValue: { fontSize: 18, fontWeight: '900' },
+  deltaLabel: { color: C.muted, fontSize: 13, fontWeight: '700' },
 });
