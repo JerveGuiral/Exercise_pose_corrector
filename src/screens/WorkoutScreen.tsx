@@ -1,14 +1,14 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useKeepAwake } from 'expo-keep-awake';
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Animated, AppState, Linking, Pressable, StyleSheet, View, ScrollView } from 'react-native';
+import { Animated, AppState, Linking, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useCameraPermission } from 'react-native-vision-camera';
 
 import { type Facing, PoseCamera, type PoseFrame } from '../camera/PoseCamera';
 import { SkeletonOverlay } from '../camera/SkeletonOverlay';
-import { Mascot, PeekingMascot } from '../components/Mascot';
-import { Button, Caption, ConfirmModal, RepBars, Sheet, StatTile, useToast } from '../components/ui';
+import { Mascot } from '../components/Mascot';
+import { Button, Caption, ConfirmModal, Sheet, StatTile, useToast } from '../components/ui';
 import { type Tone, WorkoutEngine } from '../core/engine';
 import { exerciseById } from '../core/exercises';
 import { type Framing, checkFraming } from '../core/framing';
@@ -174,19 +174,6 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
     Animated.spring(countAnim, { toValue: 1, friction: 5, tension: 130, useNativeDriver: true }).start();
   }, [e.bigNumber, countAnim]);
 
-  const toggleMascotBubble = () => {
-    if (bubble) {
-      if (bubble.sticky) dismissedTip.current = bubble.text;
-      bubbleMeta.current.hiddenAt[bubble.text] = Date.now();
-      setBubble(null);
-    } else {
-      const text = friendlyBanner(e.banner);
-      bubbleMeta.current.text = text;
-      bubbleMeta.current.tone = e.tone;
-      bubbleMeta.current.shownAt = Date.now();
-      setBubble({ text, tone: e.tone });
-    }
-  };
 
   useEffect(() => {
     if (!hasPermission && !asked) {
@@ -489,10 +476,49 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
           ];
 
   const poseDetected = e.points != null;
-  const mascotMood = e.tone === 'good' ? 'proud' : e.tone === 'bad' ? 'coaching' : 'happy';
-  const bubbleBorder = bubble?.tone === 'bad' ? C.bad : bubble?.tone === 'good' ? C.good : C.accent;
-  // Only faults from this session (counted, or happening right now while counting), not pre-start flicker.
-  const sessionFaults = Object.entries(exercise.faults).filter(([id]) => (e.tally[id] ?? 0) > 0 || (e.counting && e.activeFaults.has(id)));
+  // Compact counter pill (top bar) for every kind of exercise.
+  const counter =
+    exercise.kind === 'reps'
+      ? { value: String(e.setReps), target: `/${settings.targetReps}`, label: 'reps', a11y: `${e.setReps} of ${settings.targetReps} reps` }
+      : exercise.kind === 'hold'
+        ? { value: `${Math.floor(e.holdMs / 1000)}s`, target: `/${settings.holdSeconds}s`, label: 'hold', a11y: `${Math.floor(e.holdMs / 1000)} of ${settings.holdSeconds} seconds` }
+        : {
+            value: e.goodPercent == null ? '--%' : `${e.goodPercent}%`,
+            target: '',
+            label: 'good',
+            a11y: e.goodPercent == null ? 'Good posture not measured yet' : `Good posture ${e.goodPercent} percent`,
+          };
+
+  // What Pip says in the coach row (one place for every tip).
+  const needsCalibration = exercise.kind === 'monitor' && e.ctx.postureBaseline === undefined && poseDetected && framing.ok;
+  const holdProgress = hands.progress > 0 ? hands.progress : framing.ok && settings.autoStart && !e.hasProgress ? still.progress : 0;
+  const encouragement = exercise.kind === 'reps' ? 'Nice rhythm, keep going! 💪' : exercise.kind === 'hold' ? 'Hold steady and breathe 🫁' : 'Sitting tall, nice! 🌟';
+  const tip: { text: string; sub: string; tone: Tone; mood: 'happy' | 'proud' | 'coaching' | 'cheer'; progress: number; onPress?: () => void } =
+    countdown > 0
+      ? { text: 'Here we go! Get into position 💪', sub: '', tone: 'info', mood: 'cheer', progress: 0 }
+      : e.resting
+        ? { text: 'Great set! Shake it out and breathe.', sub: `Next: set ${e.currentSet + 1} of ${settings.sets}`, tone: 'good', mood: 'proud', progress: 0 }
+        : needsCalibration
+          ? { text: 'Sit up tall, then tap me to save your good posture 🎯', sub: 'Tap here to calibrate', tone: 'info', mood: 'coaching', progress: 0, onPress: calibrate }
+          : !e.counting
+            ? {
+                text: bubble?.text ?? framing.hint,
+                sub:
+                  hands.progress > 0
+                    ? 'Keep your hands up…'
+                    : e.hasProgress
+                      ? settings.gestures ? 'Raise both hands or tap Resume' : 'Tap Resume when ready'
+                      : framing.ok && settings.autoStart
+                        ? settings.gestures ? 'Hold still to start · or raise both hands' : 'Hold still to start'
+                        : settings.gestures ? 'Tap Start · or raise both hands' : 'Tap Start when ready',
+                tone: framing.ok ? 'good' : 'info',
+                mood: framing.ok ? 'happy' : 'coaching',
+                progress: holdProgress,
+              }
+            : bubble
+              ? { text: bubble.text, sub: '', tone: bubble.tone, mood: bubble.tone === 'bad' ? 'coaching' : bubble.tone === 'good' ? 'proud' : 'happy', progress: 0 }
+              : { text: encouragement, sub: '', tone: 'good', mood: 'happy', progress: 0 };
+  const coachTone = tip.tone === 'bad' ? s.coachBad : tip.tone === 'good' ? s.coachGood : s.coachInfo;
 
   return (
     <SafeAreaView style={s.screen} edges={['top', 'bottom']}>
@@ -509,7 +535,7 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
           showNeck={exercise.kind === 'monitor'}
         />
 
-        {/* Top: back + pose status, then a big counter readable from 2 m */}
+        {/* Top bar: back, a compact counter pill, and pose status. The camera stays clear for the user. */}
         <View style={s.topBar} pointerEvents="box-none">
           <Pressable
             onPress={leave}
@@ -520,19 +546,20 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
           >
             <MaterialCommunityIcons name="arrow-left" size={22} color={C.onDark} />
           </Pressable>
-          {exercise.kind === 'monitor' && (
-            <View
-              style={[s.goodPill, e.goodPercent != null && { borderColor: e.goodPercent >= 85 ? C.live : e.goodPercent >= 70 ? C.liveWarn : C.bad }]}
-              accessible
-              accessibilityRole="text"
-              accessibilityLiveRegion="polite"
-              accessibilityLabel={e.goodPercent == null ? 'Good posture: not measured yet' : `Good posture ${e.goodPercent} percent`}
-            >
-              <MaterialCommunityIcons name="human-handsup" size={15} color={C.onDarkMuted} />
-              <Text style={[s.goodValue, tabular]}>{e.goodPercent == null ? '--%' : `${e.goodPercent}%`}</Text>
-              <Text style={s.goodLabel}>good</Text>
-            </View>
-          )}
+          <View
+            style={[
+              s.counterPill,
+              exercise.kind === 'monitor' && e.goodPercent != null && { borderColor: e.goodPercent >= 85 ? C.live : e.goodPercent >= 70 ? C.liveWarn : C.bad },
+            ]}
+            accessible
+            accessibilityRole="text"
+            accessibilityLiveRegion="polite"
+            accessibilityLabel={counter.a11y}
+          >
+            <AnimatedText style={[s.counterValue, tabular, { transform: [{ scale: countAnim }] }]}>{counter.value}</AnimatedText>
+            {counter.target ? <Text style={[s.counterTarget, tabular]}>{counter.target}</Text> : null}
+            <Text style={s.counterLabel}>{counter.label}</Text>
+          </View>
           <View style={{ flex: 1 }} />
           <View style={s.pill}>
             <View style={s.statusRow}>
@@ -541,7 +568,7 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
             </View>
             {exercise.kind !== 'monitor' && (
               <Text style={s.pillText}>
-                SET <Text style={{ color: C.liveAccentSoft, fontWeight: '900' }}>{e.currentSet}</Text>/{settings.sets} · {e.setProgress}
+                SET <Text style={{ color: C.liveAccentSoft, fontWeight: '900' }}>{e.currentSet}</Text>/{settings.sets}
               </Text>
             )}
             {exercise.kind === 'monitor' && <Text style={s.pillText}>{e.setProgress}</Text>}
@@ -553,97 +580,12 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
           </View>
         </View>
 
-        {exercise.kind !== 'monitor' && (
-          <View style={s.counterRow} pointerEvents="none">
-            <View
-              style={s.counterWrap}
-              accessible
-              accessibilityRole="text"
-              accessibilityLabel={`${e.bigNumber} ${e.bigLabel}`}
-              accessibilityLiveRegion="polite"
-            >
-              <AnimatedText style={[s.big, tabular, { transform: [{ scale: countAnim }] }]}>{e.bigNumber}</AnimatedText>
-              <Text style={s.bigLabel}>{e.bigLabel.toUpperCase()}</Text>
-            </View>
-          </View>
-        )}
-
         {exercise.kind === 'reps' && (
           <View style={s.romWrap} pointerEvents="none">
             <View style={s.rom} accessibilityLabel="Range of motion">
               <View style={[s.romFill, { height: `${Math.round(e.rom * 100)}%`, backgroundColor: e.romHit ? C.live : C.liveAccent }]} />
             </View>
             <Text style={s.romLabel}>DEPTH</Text>
-          </View>
-        )}
-
-        {/* Upper-right edge Peeking Mascot + anti-spam chat bubble */}
-        {!e.resting && countdown === 0 && (
-          <View style={[s.mascotCorner, exercise.kind === 'monitor' && { top: 96 }]} pointerEvents="box-none">
-            {bubble && (
-              <Animated.View
-                style={[
-                  s.bubbleWrap,
-                  {
-                    opacity: bubbleAnim,
-                    transform: [
-                      { translateX: bubbleAnim.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) },
-                      { scale: bubbleAnim.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] }) },
-                    ],
-                  },
-                ]}
-                pointerEvents="none"
-              >
-                <View style={[s.bubbleCard, { borderColor: bubbleBorder }, bubble.tone === 'bad' && s.bubbleBad]}>
-                  <Text style={[s.bubbleText, bubble.tone === 'bad' && { color: C.badInk }]}>{bubble.text}</Text>
-                </View>
-                <View style={[s.bubbleTail, bubble.tone === 'bad' && { borderLeftColor: C.badSoft }]} />
-              </Animated.View>
-            )}
-            <Pressable
-              onPress={toggleMascotBubble}
-              accessibilityLabel="Toggle coaching tip"
-              style={({ pressed }) => [s.peekPress, pressed && { transform: [{ scale: 0.95 }] }]}
-            >
-              <PeekingMascot size={68} mood={mascotMood} theme={profile.avatar} />
-            </Pressable>
-          </View>
-        )}
-
-        {!e.counting && !e.resting && countdown === 0 && (
-          <View style={s.framingWrap} pointerEvents="none">
-            <View
-              style={[s.framingPill, { borderColor: framing.ok ? C.live : C.liveWarn }]}
-              accessible
-              accessibilityLiveRegion="polite"
-              accessibilityLabel={framing.hint}
-            >
-              <MaterialCommunityIcons
-                name={hands.progress > 0 ? 'human-handsup' : framing.ok ? 'check-circle' : 'alert-circle-outline'}
-                size={20}
-                color={hands.progress > 0 || framing.ok ? C.live : C.liveWarn}
-              />
-              <View style={{ flexShrink: 1 }}>
-                <Text style={s.framingText}>
-                  {hands.progress > 0
-                    ? 'Keep your hands up…'
-                    : e.hasProgress
-                      ? 'Paused'
-                      : framing.ok && settings.autoStart
-                        ? 'Hold still to start…'
-                        : framing.ok
-                          ? 'Ready when you are'
-                          : 'Getting you in frame…'}
-                </Text>
-                {settings.gestures && hands.progress === 0 && (
-                  <Text style={s.framingSub}>{e.hasProgress ? 'Raise both hands to resume' : 'Or raise both hands to start'}</Text>
-                )}
-              </View>
-            </View>
-            {/* Always laid out (faded when idle) so the pill above never jumps. */}
-            <View style={[s.holdBar, { opacity: hands.progress > 0 || (framing.ok && settings.autoStart && !e.hasProgress && still.progress > 0) ? 1 : 0 }]}>
-              <View style={[s.holdFill, { width: `${Math.round((hands.progress > 0 ? hands.progress : still.progress) * 100)}%` }]} />
-            </View>
           </View>
         )}
 
@@ -667,47 +609,39 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
       </View>
 
       <View style={s.panel}>
+        {/* Coach row: Pip and his tip live in the panel, so nothing covers the user on camera.
+            Fixed height: the text changes, the size never does (no screen jumps). */}
+        <Pressable
+          onPress={tip.onPress}
+          disabled={!tip.onPress}
+          accessibilityRole={tip.onPress ? 'button' : 'text'}
+          accessibilityLabel={`Pip says: ${tip.text}${tip.sub ? `. ${tip.sub}` : ''}`}
+          accessibilityLiveRegion="polite"
+          style={({ pressed }) => [s.coach, pressed && { opacity: 0.85 }]}
+        >
+          <Mascot size={54} mood={tip.mood} theme={profile.avatar} />
+          <Animated.View style={[s.coachBubble, coachTone, { transform: [{ scale: bubbleAnim.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) }] }]}>
+            <View style={[s.coachTail, { borderRightColor: (coachTone.backgroundColor as string) ?? C.panel2 }]} />
+            <Text style={[s.coachText, tip.tone === 'bad' && { color: C.badInk }]} numberOfLines={2}>
+              {tip.text}
+            </Text>
+            {tip.sub ? (
+              <View style={s.coachSubRow}>
+                {tip.onPress ? <MaterialCommunityIcons name="gesture-tap" size={14} color={C.accent} /> : null}
+                <Text style={[s.coachSub, tip.onPress && { color: C.accent }]} numberOfLines={1}>
+                  {tip.sub}
+                </Text>
+              </View>
+            ) : null}
+            <View style={[s.coachBar, { opacity: tip.progress > 0 ? 1 : 0 }]}>
+              <View style={[s.coachFill, { width: `${Math.round(tip.progress * 100)}%` }]} />
+            </View>
+          </Animated.View>
+        </Pressable>
         <View style={s.statRow}>
           {stats.map((st) => (
             <StatTile key={st.label} small label={st.label} value={st.value} color={st.color} bg={st.bg} icon={st.icon} />
           ))}
-        </View>
-        {/* One fixed-height feedback slot: its content changes, its size never does, so the camera
-            above never jumps. (Showing/hiding tips and chips here used to make the screen shake.) */}
-        <View style={s.slot}>
-          {exercise.kind === 'monitor' && e.ctx.postureBaseline === undefined ? (
-            <Pressable onPress={calibrate} accessibilityRole="button" accessibilityLabel="Calibrate good posture" style={({ pressed }) => [s.calibrateHint, pressed && { opacity: 0.8 }]}>
-              <MaterialCommunityIcons name="target-account" size={20} color={C.accent} />
-              <Text style={s.calibrateText} numberOfLines={2}>
-                Sit up tall, then tap here to save it as your good posture.
-              </Text>
-            </Pressable>
-          ) : sessionFaults.length > 0 ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>
-              {sessionFaults.map(([id, label]) => {
-                const n = e.tally[id] ?? 0;
-                const now = e.counting && e.activeFaults.has(id);
-                return (
-                  <View key={id} style={[s.chip, { borderColor: now ? C.bad : C.warn }, now && s.chipNow]}>
-                    <View style={[s.chipDot, { backgroundColor: now ? C.bad : C.warn }]} />
-                    <Text style={[s.chipText, now && { color: C.bad }]}>{n ? `${label} · ${n}` : label}</Text>
-                  </View>
-                );
-              })}
-            </ScrollView>
-          ) : exercise.kind === 'reps' && e.scores.length > 0 ? (
-            <View style={s.repStrip}>
-              <Caption icon="chart-bar">Rep quality</Caption>
-              <RepBars scores={e.scores} height={22} />
-            </View>
-          ) : (
-            <View style={s.slotEmpty}>
-              <MaterialCommunityIcons name="lightbulb-on-outline" size={18} color={C.muted} />
-              <Text style={s.slotText} numberOfLines={1}>
-                {exercise.kind === 'monitor' ? 'Posture alerts will show here' : exercise.kind === 'hold' ? 'Form tips will show here' : 'Your rep scores will show here'}
-              </Text>
-            </View>
-          )}
         </View>
         <View style={s.actions}>
           <Button
@@ -910,6 +844,21 @@ const s = StyleSheet.create({
   chipNow: { backgroundColor: C.badSoft },
   chipText: { color: C.text, fontSize: 12, fontWeight: '700' },
   actions: { flexDirection: 'row', gap: 8 },
+  counterPill: { flexDirection: 'row', alignItems: 'baseline', gap: 3, marginTop: 4, backgroundColor: C.scrim, borderRadius: R.pill, borderWidth: 1.5, borderColor: C.glassLine, paddingHorizontal: 14, paddingVertical: 4, ...SHADOW.sm },
+  counterValue: { color: C.onDark, fontSize: 28, lineHeight: 34, fontWeight: '900' },
+  counterTarget: { color: C.onDarkMuted, fontSize: 15, fontWeight: '800' },
+  counterLabel: { color: C.onDarkMuted, fontSize: 12, fontWeight: '800', marginLeft: 3 },
+  coach: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 74 },
+  coachBubble: { flex: 1, height: 66, borderRadius: R.lg, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 6, justifyContent: 'center' },
+  coachInfo: { backgroundColor: C.panel2 },
+  coachGood: { backgroundColor: C.goodSoft },
+  coachBad: { backgroundColor: C.badSoft },
+  coachTail: { position: 'absolute', left: -7, top: 24, width: 0, height: 0, borderTopWidth: 7, borderBottomWidth: 7, borderRightWidth: 8, borderTopColor: 'transparent', borderBottomColor: 'transparent' },
+  coachText: { color: C.text, fontSize: 14, lineHeight: 18, fontWeight: '800' },
+  coachSubRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
+  coachSub: { color: C.muted, fontSize: 12, fontWeight: '700', flexShrink: 1 },
+  coachBar: { position: 'absolute', left: 12, right: 12, bottom: 5, height: 4, borderRadius: 2, backgroundColor: 'rgba(0,0,0,0.08)', overflow: 'hidden' },
+  coachFill: { height: '100%', backgroundColor: C.good },
   slot: { height: 56, justifyContent: 'center' },
   slotEmpty: { flexDirection: 'row', alignItems: 'center', gap: 8, height: '100%', paddingHorizontal: 12, borderRadius: R.md, backgroundColor: C.panel2 },
   slotText: { color: C.muted, fontSize: 13, fontWeight: '700', flexShrink: 1 },
