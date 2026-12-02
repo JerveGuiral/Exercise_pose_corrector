@@ -4,6 +4,7 @@ import { Pressable, ScrollView, SectionList, StyleSheet, View } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BottomNav } from '../components/BottomNav';
+import { ReportSheet } from '../components/ReportSheet';
 import { Mascot } from '../components/Mascot';
 import { Caption, Card, Chip, ConfirmModal, EmptyState, SessionRow, TrendChart } from '../components/ui';
 import { EXERCISES } from '../core/exercises';
@@ -34,6 +35,7 @@ export function HistoryScreen() {
   const [chartW, setChartW] = useState(0);
   const [confirmClear, setConfirmClear] = useState(false);
   const [scans, setScans] = useState<ScanRecord[]>([]);
+  const [reportOpen, setReportOpen] = useState(false);
 
   useEffect(() => {
     loadHistory().then(setAll);
@@ -152,7 +154,13 @@ export function HistoryScreen() {
   return (
     <SafeAreaView style={s.screen} edges={['top', 'left', 'right']}>
       <View style={s.top}>
-        <Text style={s.title}>Progress</Text>
+        <Text style={[s.title, { flex: 1 }]}>Progress</Text>
+        {all && all.length > 0 && (
+          <Pressable onPress={() => setReportOpen(true)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Share progress report" style={s.reportBtn}>
+            <MaterialCommunityIcons name="file-chart-outline" size={20} color={C.accent} />
+            <Text style={s.reportText}>Report</Text>
+          </Pressable>
+        )}
         {all && all.length > 0 && (
           <Pressable onPress={() => setConfirmClear(true)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Clear history" style={s.trashBtn}>
             <MaterialCommunityIcons name="delete-outline" size={20} color={C.bad} />
@@ -210,6 +218,8 @@ export function HistoryScreen() {
         ]}
       />
 
+      <ReportSheet visible={reportOpen} onClose={() => setReportOpen(false)} history={all ?? []} />
+
       <BottomNav active="history" />
     </SafeAreaView>
   );
@@ -223,6 +233,8 @@ const s = StyleSheet.create({
   trashBtn: { width: 44, height: 44, borderRadius: R.md, backgroundColor: C.badSoft, alignItems: 'center', justifyContent: 'center', ...SHADOW.sm },
   emptyWrap: { flex: 1, paddingHorizontal: S.lg, justifyContent: 'center' },
   muted: { color: C.muted, textAlign: 'center', lineHeight: 20 },
+  reportBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 44, paddingHorizontal: 12, borderRadius: R.md, backgroundColor: C.accentSoft, marginRight: 8 },
+  reportText: { color: C.accent, fontSize: 14, fontWeight: '800' },
   scanNow: { fontSize: 24, fontWeight: '900' },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   weekNote: { color: C.muted, fontSize: 13, fontWeight: '700' },
