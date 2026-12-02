@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BottomNav } from '../components/BottomNav';
+import { DemoCard } from '../components/DemoCard';
 import { ExerciseIcon } from '../components/ExerciseIcon';
 import { Mascot } from '../components/Mascot';
 import { Button, Caption, Chip, FadeSlideIn, GradientCard, ProgressRing, SectionHeader, Sheet, StatTile, Stepper } from '../components/ui';
@@ -379,7 +380,11 @@ function ExerciseSheet({ exercise: e, onClose, onStart }: { exercise: Exercise |
             <MaterialCommunityIcons name="close" size={20} color={C.muted} />
           </Pressable>
         </View>
-        <ScrollView style={{ maxHeight: 380 }} contentContainerStyle={{ gap: 14 }} showsVerticalScrollIndicator={false}>
+        <ScrollView style={{ maxHeight: 460 }} contentContainerStyle={{ gap: 14 }} showsVerticalScrollIndicator={false}>
+          <View style={{ gap: 8 }}>
+            <Caption icon="play-circle-outline">How to do it</Caption>
+            <DemoCard exerciseId={e.id} height={180} />
+          </View>
           {e.kind !== 'monitor' && (
             <View style={s.targets}>
               <View style={s.targetRow}>

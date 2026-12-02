@@ -16,6 +16,8 @@ import {
 } from './landmarks';
 
 export type ExerciseKind = 'reps' | 'hold' | 'monitor';
+/** side = side-on (a slight diagonal is best), front = facing the camera, any = either works. */
+export type Facing = 'side' | 'front' | 'any';
 
 /** A form problem seen in the current frame. */
 export type Fault = { id: string; msg: string; joints: number[] };
@@ -53,6 +55,13 @@ export type Exercise = {
   view?: 'full' | 'upper';
   /** Arms go overhead during reps, so the hands-up gesture must not pause it mid-set. */
   armsOverhead?: boolean;
+  /**
+   * Which way the person should face the camera. Camera angle is the biggest driver of
+   * accuracy (a 2026 study: squat detection 0% at a poor side angle vs 95.5% diagonal).
+   */
+  facing?: Facing;
+  /** Joints the exercise needs to see clearly; a function gets the better-visible body side. */
+  keyJoints?: number[] | ((s: Side) => number[]);
   /** Rep exercises: start position, fully-worked position, and 0..1 depth. */
   isRest?: (v: number) => boolean;
   isActive?: (v: number) => boolean;
@@ -483,5 +492,20 @@ export const yRaise: Exercise = {
 const VISIBLE_EAR = 0.3;
 
 export const EXERCISES: Exercise[] = [squat, pushup, lunge, curl, press, jumpingJack, plank, posture, chinTuck, yRaise];
+
+/** Camera setup per exercise: the facing that gives the best tracking, and the joints that must be visible. */
+const SETUP: Record<string, Pick<Exercise, 'facing' | 'keyJoints'>> = {
+  squat: { facing: 'side', keyJoints: (s) => [s.sh, s.hip, s.kn, s.an] },
+  pushup: { facing: 'side', keyJoints: (s) => [s.sh, s.el, s.wr, s.hip, s.an] },
+  lunge: { facing: 'any', keyJoints: [11, 12, 13, 14, 15, 16] },
+  curl: { facing: 'any', keyJoints: (s) => [s.sh, s.el, s.wr] },
+  press: { facing: 'front', keyJoints: [5, 6, 7, 8, 9, 10] },
+  jack: { facing: 'front', keyJoints: [5, 6, 9, 10, 11, 12, 15, 16] },
+  plank: { facing: 'side', keyJoints: (s) => [s.sh, s.hip, s.an] },
+  posture: { facing: 'any', keyJoints: [0, 5, 6] },
+  chintuck: { facing: 'side', keyJoints: (s) => [s.ear, s.sh] },
+  yraise: { facing: 'front', keyJoints: [5, 6, 9, 10] },
+};
+for (const e of EXERCISES) Object.assign(e, SETUP[e.id]);
 
 export const exerciseById = (id: string): Exercise => EXERCISES.find((e) => e.id === id) ?? squat;

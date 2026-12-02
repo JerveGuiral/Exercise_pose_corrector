@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Posture Pal",
+    "name": "Pip Coach",
     "slug": "posture-corrector",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -12,8 +12,8 @@
       "supportsTablet": false,
       "icon": "./assets/icon.png",
       "infoPlist": {
-        "NSCameraUsageDescription": "Posture Pal uses the camera to track your body and check your exercise form. Video stays on your phone.",
-        "NSMicrophoneUsageDescription": "Posture Pal never records audio. The camera library asks for this permission description."
+        "NSCameraUsageDescription": "Pip Coach uses the camera to track your body and check your exercise form. Video stays on your phone.",
+        "NSMicrophoneUsageDescription": "Pip Coach never records audio. The camera library asks for this permission description."
       }
     },
     "android": {

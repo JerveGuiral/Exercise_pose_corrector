@@ -1,4 +1,4 @@
--- Posture Pal cloud schema. Run once in Supabase → SQL Editor → New query → Run.
+-- Pip Coach cloud schema. Run once in Supabase → SQL Editor → New query → Run.
 -- Safe to re-run: everything uses "if not exists" / "or replace".
 --
 -- Privacy: only session summaries (scores, rep counts, fault counts) are uploaded.

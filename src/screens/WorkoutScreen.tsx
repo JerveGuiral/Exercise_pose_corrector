@@ -11,7 +11,10 @@ import { Mascot } from '../components/Mascot';
 import { Button, Caption, ConfirmModal, Sheet, StatTile, useToast } from '../components/ui';
 import { type Tone, WorkoutEngine } from '../core/engine';
 import { exerciseById } from '../core/exercises';
-import { type Framing, checkFraming } from '../core/framing';
+import type { Framing } from '../core/framing';
+import { MIN_QUALITY, setupCheck } from '../core/setup';
+import { SetupGhost } from '../camera/SetupGhost';
+import { DemoCard } from '../components/DemoCard';
 import { HANDS_UP_PAUSE_MS, HandsUpDetector, StillnessDetector } from '../core/gestures';
 import { newlyEarned } from '../core/habits';
 import { decodeMoveNet } from '../core/landmarks';
@@ -73,6 +76,7 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
   const [countdownEnd, setCountdownEnd] = useState<number | null>(null);
   const [dialog, setDialog] = useState<'empty' | 'leave' | 'reset' | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [demoOpen, setDemoOpen] = useState(false);
   const toast = useToast();
 
   // Hands-free control and the live framing check.
@@ -338,7 +342,8 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
   // Runs after every camera frame: framing hints, hands-up gesture, auto-start.
   afterFrame.current = (dt, fw, fh) => {
     if (closing || e.resting || countdown > 0) return;
-    const fr = checkFraming(engine.points, fw, fh, exercise.view ?? 'full');
+    // Framing + facing the right way for this exercise (side-on for squats, facing for presses…).
+    const fr = setupCheck(engine.points, fw, fh, exercise);
     if (fr.hint !== framingHint.current) {
       framingHint.current = fr.hint;
       setFraming(fr);
@@ -396,7 +401,7 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
       <SafeAreaView style={[s.screen, s.center]}>
         <Mascot size={76} mood="coaching" theme={profile.avatar} />
         <Text style={s.permTitle}>Camera access needed</Text>
-        <Text style={s.permText}>Posture Pal uses your camera to track body keypoints on-device. No video is saved.</Text>
+        <Text style={s.permText}>Pip Coach uses your camera to track body keypoints on-device. No video is saved.</Text>
         <Button label="Allow camera" onPress={() => (asked ? Linking.openSettings() : requestPermission())} />
         <Button label="Go back" variant="outline" onPress={() => nav.back()} />
       </SafeAreaView>
@@ -524,6 +529,9 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
     <SafeAreaView style={s.screen} edges={['top', 'bottom']}>
       <View style={s.stage} onLayout={(ev) => setView({ w: ev.nativeEvent.layout.width, h: ev.nativeEvent.layout.height })}>
         <PoseCamera facing={facing} isActive={appActive && !closing} onPose={onPose} />
+        {!e.counting && !e.resting && !e.hasProgress && countdown === 0 && (
+          <SetupGhost width={view.w} height={view.h} view={exercise.view ?? 'full'} facing={exercise.facing ?? 'any'} ok={framing.ok} />
+        )}
         <LiveSkeleton
           engine={engine}
           frameWidth={frame.w}
@@ -565,6 +573,14 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
             <View style={s.statusRow}>
               <View style={[s.statusDot, { backgroundColor: poseDetected ? C.live : C.liveWarn }]} />
               <Text style={s.statusText}>{poseDetected ? (e.counting ? 'LIVE' : 'READY') : 'FINDING'}</Text>
+              {poseDetected && (
+                <MaterialCommunityIcons
+                  name={e.quality >= 0.75 ? 'eye-check-outline' : e.quality >= MIN_QUALITY ? 'eye-outline' : 'eye-off-outline'}
+                  size={14}
+                  color={e.quality >= 0.75 ? C.live : e.quality >= MIN_QUALITY ? C.liveWarn : C.bad}
+                  accessibilityLabel={`Tracking ${e.quality >= 0.75 ? 'good' : e.quality >= MIN_QUALITY ? 'fair' : 'poor'}`}
+                />
+              )}
             </View>
             {exercise.kind !== 'monitor' && (
               <Text style={s.pillText}>
@@ -637,6 +653,18 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
               <View style={[s.coachFill, { width: `${Math.round(tip.progress * 100)}%` }]} />
             </View>
           </Animated.View>
+          {!e.counting && !e.resting && countdown === 0 && (
+            <Pressable
+              onPress={() => setDemoOpen(true)}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={`Show how to do ${exercise.name}`}
+              style={({ pressed }) => [s.demoBtn, pressed && { opacity: 0.8 }]}
+            >
+              <MaterialCommunityIcons name="play-circle" size={22} color={C.accent} />
+              <Text style={s.demoBtnText}>Demo</Text>
+            </Pressable>
+          )}
         </Pressable>
         <View style={s.statRow}>
           {stats.map((st) => (
@@ -672,6 +700,15 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
             />
           )}
           <MenuItem
+            icon="play-circle-outline"
+            label="How to do it"
+            hint="Watch a quick demo of perfect form"
+            onPress={() => {
+              setMenuOpen(false);
+              setDemoOpen(true);
+            }}
+          />
+          <MenuItem
             icon="camera-flip-outline"
             label="Flip camera"
             hint={facing === 'front' ? 'Using front camera' : 'Using back camera'}
@@ -691,6 +728,20 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
               else restart();
             }}
           />
+        </View>
+      </Sheet>
+
+      <Sheet visible={demoOpen} onClose={() => setDemoOpen(false)}>
+        <View style={{ gap: 12 }}>
+          <Text style={s.menuLabel}>How to do it: {exercise.name}</Text>
+          <DemoCard exerciseId={exercise.id} height={230} />
+          {exercise.cues.slice(0, 3).map((c) => (
+            <View key={c} style={s.cueRow}>
+              <MaterialCommunityIcons name="check-circle-outline" size={18} color={C.good} />
+              <Text style={s.cueText}>{c}</Text>
+            </View>
+          ))}
+          <Button label="Got it" icon="check" onPress={() => setDemoOpen(false)} />
         </View>
       </Sheet>
 
@@ -844,6 +895,10 @@ const s = StyleSheet.create({
   chipNow: { backgroundColor: C.badSoft },
   chipText: { color: C.text, fontSize: 12, fontWeight: '700' },
   actions: { flexDirection: 'row', gap: 8 },
+  demoBtn: { alignItems: 'center', justifyContent: 'center', width: 52, height: 60, gap: 1 },
+  demoBtnText: { color: C.accent, fontSize: 11, fontWeight: '800' },
+  cueRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  cueText: { flex: 1, color: C.text, fontSize: 14, lineHeight: 20 },
   counterPill: { flexDirection: 'row', alignItems: 'baseline', gap: 3, marginTop: 4, backgroundColor: C.scrim, borderRadius: R.pill, borderWidth: 1.5, borderColor: C.glassLine, paddingHorizontal: 14, paddingVertical: 4, ...SHADOW.sm },
   counterValue: { color: C.onDark, fontSize: 28, lineHeight: 34, fontWeight: '900' },
   counterTarget: { color: C.onDarkMuted, fontSize: 15, fontWeight: '800' },

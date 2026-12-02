@@ -58,6 +58,8 @@ export type SessionRecord = {
   /** Per-rep scores and fault counts, for the summary screen. */
   repScores: number[];
   tally: Record<string, number>;
+  /** Reps counted without a score because tracking was unclear. */
+  unscored?: number;
 };
 
 export type FitnessGoal = 'posture' | 'strength' | 'active' | 'flexibility';

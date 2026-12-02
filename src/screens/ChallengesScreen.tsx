@@ -181,7 +181,7 @@ function ChallengeDetail({ challenge: c, onBack }: { challenge: Challenge; onBac
 
   const invite = () =>
     Share.share({
-      message: `Join my Posture Pal challenge "${c.title}"! Open the app → Profile → Friends & challenges and enter code ${c.code}. Only clean reps count 💪`,
+      message: `Join my Pip Coach challenge "${c.title}"! Open the app → Profile → Friends & challenges and enter code ${c.code}. Only clean reps count 💪`,
     });
 
   return (

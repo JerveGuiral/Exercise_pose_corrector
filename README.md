@@ -1,4 +1,4 @@
-# Posture Corrector (React Native)
+# Pip Coach: Posture & Form (React Native)
 
 A React Native app (Expo, TypeScript) for Android and iOS. It uses the phone camera and an on-device pose model to track 17 body points, counts reps, scores each rep's form, and speaks corrections while you train.
 
@@ -72,7 +72,7 @@ Accounts, cloud backup, and friend challenges use [Supabase](https://supabase.co
 One-time setup in the Supabase dashboard:
 
 1. **Create the tables.** Open **SQL Editor**, then **New query**. Paste all of `supabase/schema.sql` and click **Run**.
-2. **Send a 6-digit code instead of a link.** Open **Authentication**, then **Emails**, then **Magic Link**. Add `{{ .Token }}` to the email body, for example: `Your Posture Pal code is {{ .Token }}`.
+2. **Send a 6-digit code instead of a link.** Open **Authentication**, then **Emails**, then **Magic Link**. Add `{{ .Token }}` to the email body, for example: `Your Pip Coach code is {{ .Token }}`.
 3. **Optional, before real users:** Supabase's built-in email sender only allows a few emails per hour. Add your own email provider under **Authentication**, then **SMTP**.
 
 Only session summaries are uploaded: scores, rep counts and fault counts. Video and body keypoints never leave the phone. Rep replays stay on the device.

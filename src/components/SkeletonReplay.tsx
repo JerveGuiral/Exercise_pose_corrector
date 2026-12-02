@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import Svg, { Circle, Line, Rect } from 'react-native-svg';
 
 import type { RepClip } from '../core/engine';
-import { BONES, VISIBLE } from '../core/landmarks';
+import { BONES, NECK_BONES, VISIBLE } from '../core/landmarks';
 import { C, R, scoreColor, tabular } from '../theme';
 import { Text } from './Text';
 
@@ -20,12 +20,18 @@ export function SkeletonReplay({
   height,
   mirrored,
   label,
+  showNeck = false,
+  badge,
 }: {
   clip: RepClip;
   width: number;
   height: number;
   mirrored: boolean;
   label: string;
+  /** Draw ear → shoulder lines (posture and chin-tuck moves are all about the neck). */
+  showNeck?: boolean;
+  /** Text shown instead of the score (e.g. "✓" for a demo). */
+  badge?: string;
 }) {
   const [i, setI] = useState(0);
   const n = clip.frames.length;
@@ -80,11 +86,11 @@ export function SkeletonReplay({
     <View
       style={{ width, height, borderRadius: R.lg, overflow: 'hidden', backgroundColor: C.ink }}
       accessible
-      accessibilityLabel={`${label}: replay of a rep scoring ${clip.score}`}
+      accessibilityLabel={badge ? `${label}: animated demo` : `${label}: replay of a rep scoring ${clip.score}`}
     >
       <Svg width={width} height={height}>
         <Rect x={0} y={0} width={width} height={height} fill={C.ink} />
-        {BONES.map(([a, b]) => {
+        {(showNeck ? [...BONES, ...NECK_BONES] : BONES).map(([a, b]) => {
           const pa = P(a), pb = P(b);
           if (pa.v < VISIBLE || pb.v < VISIBLE) return null;
           const bad = hl.has(a) && hl.has(b);
@@ -101,7 +107,7 @@ export function SkeletonReplay({
       </Svg>
       <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 10, paddingBottom: 6 }}>
         <Text style={{ color: C.onDarkMuted, fontSize: 12, fontWeight: '800' }}>{label}</Text>
-        <Text style={[{ color, fontSize: 13, fontWeight: '900' }, tabular]}>{clip.score}</Text>
+        <Text style={[{ color: badge ? C.live : color, fontSize: 13, fontWeight: '900' }, tabular]}>{badge ?? clip.score}</Text>
       </View>
     </View>
   );

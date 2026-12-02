@@ -59,7 +59,7 @@ export function ShareSheet({
       <View ref={ref} collapsable={false} style={s.card}>
         <View style={s.top}>
           <Text style={s.brand}>
-            Posture <Text style={{ color: C.liveAccentSoft }}>Pal</Text>
+            Pip <Text style={{ color: C.liveAccentSoft }}>Coach</Text>
           </Text>
           <Text style={s.date}>
             {MONTHS[d.getMonth()]} {d.getDate()}, {d.getFullYear()}

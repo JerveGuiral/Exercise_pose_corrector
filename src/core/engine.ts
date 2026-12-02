@@ -1,5 +1,6 @@
 import type { AngleLabel, Exercise, Fault, ReadContext, Reading } from './exercises';
 import type { Pt } from './landmarks';
+import { MIN_QUALITY, lowQualityHint, trackingQuality } from './setup';
 import { type SessionRecord, type WorkoutSettings, formatDuration } from './models';
 
 export type Tone = 'info' | 'good' | 'bad';
@@ -64,6 +65,12 @@ export class WorkoutEngine {
   labels: AngleLabel[] = [];
   /** True when the exercise can judge the current frame (the person is in position). */
   positioned = false;
+  /** 0..1 confidence in the joints this exercise needs. Below MIN_QUALITY, form isn't judged. */
+  quality = 1;
+  /** Reps counted but not scored because tracking was too unsure to judge form fairly. */
+  unscored = 0;
+  private repSeen = 0;
+  private repLow = 0;
   /** Increments on every change (every camera frame); drives the live skeleton. */
   version = 0;
   /** Increments at most every UI_FRAME_MS, or right away when something visible changes. */
@@ -228,7 +235,7 @@ export class WorkoutEngine {
     this.counting = false;
     this.resting = false;
     this.finished = false;
-    this.reps = this.setReps = this.partials = this.breaks = 0;
+    this.reps = this.setReps = this.partials = this.breaks = this.unscored = 0;
     this.currentSet = 1;
     this.scores = [];
     this.tally = {};
@@ -275,6 +282,7 @@ export class WorkoutEngine {
       topFaults: this.topFaults.slice(0, 3),
       repScores: [...this.scores],
       tally: { ...this.tally },
+      ...(this.unscored ? { unscored: this.unscored } : {}),
     };
   }
 
@@ -322,7 +330,13 @@ export class WorkoutEngine {
     }
 
     this.labels = r.labels;
-    const active = this.persist(r.faults);
+    // Honest coaching: when Pip can't see the needed joints clearly, don't judge form at all
+    // (wrong corrections are the #1 complaint about camera fitness apps). Reps still count.
+    const q = trackingQuality(p, this.exercise.keyJoints);
+    if (q < MIN_QUALITY !== this.quality < MIN_QUALITY) this.uiDirty = true;
+    this.quality = q;
+    const unsure = q < MIN_QUALITY;
+    const active = this.persist(unsure ? [] : r.faults);
     for (const f of active) {
       f.joints.forEach((j) => this.highlighted.add(j));
       this.activeFaults.add(f.id);
@@ -337,10 +351,16 @@ export class WorkoutEngine {
       }
       if (this.exercise.kind === 'reps') {
         this.capture(p);
+        if (this.moving) {
+          this.repSeen++;
+          if (unsure) this.repLow++;
+        }
         this.stepReps(r, active);
       }
-      else if (this.exercise.kind === 'hold') this.stepHold(active, dt);
-      else this.stepMonitor(active, dt);
+      // A hold or posture timer can't tell good from bad when unsure, so it waits.
+      else if (!unsure && this.exercise.kind === 'hold') this.stepHold(active, dt);
+      else if (!unsure) this.stepMonitor(active, dt);
+      if (unsure && this.counting) this.setBanner(lowQualityHint(p), 'info');
     }
     this.emit(false);
   }
@@ -414,6 +434,8 @@ export class WorkoutEngine {
           this.maxProg = this.rom;
           this.moveFrames = 0;
           this.repFaults.clear();
+          this.repSeen = 0;
+          this.repLow = 0;
           this.repFrames = [...this.leadFrames];
           this.leadFrames = [];
         }
@@ -457,6 +479,17 @@ export class WorkoutEngine {
   }
 
   private completeRep(): void {
+    // Mostly-unclear reps still count, but get no score rather than a made-up one.
+    if (this.repSeen > 0 && this.repLow / this.repSeen > 0.5) {
+      this.reps++;
+      this.setReps++;
+      this.unscored++;
+      this.setBanner(`Rep ${this.setReps} · counted, but I couldn't see well enough to score it`, 'info');
+      this.speak(String(this.setReps), true);
+      this.onSignal?.('clean');
+      if (this.setReps >= this.settings.targetReps) this.completeSet();
+      return;
+    }
     const n = this.repFaults.size;
     const score = Math.max(40, 100 - 25 * n);
     this.reps++;

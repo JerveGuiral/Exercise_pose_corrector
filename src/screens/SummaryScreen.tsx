@@ -1,14 +1,15 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, ScrollView, StyleSheet, View } from 'react-native';
+import { Animated, Easing, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Confetti } from '../components/Confetti';
+import { DemoCard } from '../components/DemoCard';
 import { Mascot } from '../components/Mascot';
 import { ShareSheet } from '../components/ShareCard';
 import { SkeletonReplay } from '../components/SkeletonReplay';
-import { Button, Caption, Card, FadeSlideIn, Header, ProgressRing, RepBars, StatTile } from '../components/ui';
+import { Button, Caption, Card, FadeSlideIn, Header, ProgressRing, RepBars, Sheet, StatTile } from '../components/ui';
 import { exerciseById } from '../core/exercises';
 import { BADGES, computeStreak } from '../core/habits';
 import { describeStep, estimateMinutes, fixRoutineFor } from '../core/routines';
@@ -37,6 +38,9 @@ export function SummaryScreen({
   const [replay, setReplay] = useState<ReplayData | null>(null);
   const [replayW, setReplayW] = useState(0);
   const [sharing, setSharing] = useState(false);
+  /** Fault the user tapped for a "Why?" explanation. */
+  const [why, setWhy] = useState<string | null>(null);
+  const [whyW, setWhyW] = useState(0);
   const [xp, setXp] = useState<ReturnType<typeof xpGain> | null>(null);
   useEffect(() => {
     if (fromHistory) return;
@@ -215,6 +219,17 @@ export function SummaryScreen({
           </FadeSlideIn>
         )}
 
+        {(record.unscored ?? 0) > 0 && (
+          <FadeSlideIn delay={135}>
+            <Card style={st.unscored}>
+              <MaterialCommunityIcons name="eye-off-outline" size={22} color={C.muted} />
+              <Text style={[st.muted, { flex: 1 }]}>
+                {record.unscored} {record.unscored === 1 ? 'rep was' : 'reps were'} counted but not scored. I couldn&apos;t see you clearly enough to judge form fairly. More light or a little more distance helps.
+              </Text>
+            </Card>
+          </FadeSlideIn>
+        )}
+
         {replay?.best && (
           <FadeSlideIn delay={150}>
             <Card style={{ gap: 10 }}>
@@ -279,14 +294,26 @@ export function SummaryScreen({
               </Card>
             ) : (
               faults.map(([id, n]) => (
-                <Card key={id} style={{ gap: 6 }}>
-                  <View style={st.faultHead}>
-                    <MaterialCommunityIcons name="alert-circle-outline" size={20} color={C.warn} />
-                    <Text style={st.faultTitle}>{e.faults[id] ?? id}</Text>
-                    <Text style={st.muted}>{n}×</Text>
-                  </View>
-                  {TIPS[id] && <Text style={st.muted}>{TIPS[id]}</Text>}
-                </Card>
+                <Pressable
+                  key={id}
+                  onPress={() => setWhy(id)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${e.faults[id] ?? id}, ${n} times. Tap to see why and how to fix it`}
+                  style={({ pressed }) => pressed && { opacity: 0.85, transform: [{ scale: 0.99 }] }}
+                >
+                  <Card style={{ gap: 6 }}>
+                    <View style={st.faultHead}>
+                      <MaterialCommunityIcons name="alert-circle-outline" size={20} color={C.warn} />
+                      <Text style={st.faultTitle}>{e.faults[id] ?? id}</Text>
+                      <Text style={st.muted}>{n}×</Text>
+                    </View>
+                    {TIPS[id] && <Text style={st.muted}>{TIPS[id]}</Text>}
+                    <View style={st.whyRow}>
+                      <MaterialCommunityIcons name="help-circle-outline" size={16} color={C.accent} />
+                      <Text style={st.whyLink}>Why? See correct vs yours</Text>
+                    </View>
+                  </Card>
+                </Pressable>
               ))
             )}
           </View>
@@ -300,10 +327,55 @@ export function SummaryScreen({
         </FadeSlideIn>
       </ScrollView>
       {celebrate && <Confetti />}
+      <Sheet visible={why != null} onClose={() => setWhy(null)}>
+        {why && (
+          <View style={{ gap: 12 }}>
+            <Text style={st.faultTitle}>{e.faults[why] ?? why}</Text>
+            <View style={st.whyCompare}>
+              <View style={{ flex: 1, gap: 4 }}>
+                <DemoCard exerciseId={e.id} height={190} label="Correct" />
+              </View>
+              {replay?.worst && replay.worst.faults.includes(why) ? (
+                <View style={{ flex: 1 }} onLayout={(ev) => setWhyW(ev.nativeEvent.layout.width)}>
+                  {whyW > 0 && <SkeletonReplay clip={replay.worst} mirrored={replay.mirrored} label="Yours" width={whyW} height={190} />}
+                </View>
+              ) : null}
+            </View>
+            <Text style={st.body}>{TIPS[why] ?? 'Slow the movement down and focus on control.'}</Text>
+            <View style={st.whyCue}>
+              <MaterialCommunityIcons name="lightbulb-on-outline" size={18} color={C.accent} />
+              <Text style={[st.body, { flex: 1, fontWeight: '800' }]}>Next time: {WHY_CUE[why] ?? e.cues[0]}</Text>
+            </View>
+            <Button label="Got it" icon="check" onPress={() => setWhy(null)} />
+          </View>
+        )}
+      </Sheet>
+
       <ShareSheet visible={sharing} onClose={() => setSharing(false)} record={record} streak={streak} avatar={nav.profile.avatar} />
     </SafeAreaView>
   );
 }
+
+/** One short cue to remember for each fault (the tip explains; this is what to think during the rep). */
+const WHY_CUE: Record<string, string> = {
+  lean: 'Chest proud, sit your hips back.',
+  valgus: 'Push your knees out over your toes.',
+  sag: 'Squeeze your glutes, belly button in.',
+  pike: 'Lower your hips into one straight line.',
+  partial: 'Slow down and own the bottom of each rep.',
+  toes: 'Longer step, front shin stays vertical.',
+  elbow: 'Elbows glued to your ribs.',
+  swing: 'Stand still; only your forearm moves.',
+  uneven: 'Move both arms together.',
+  arch: 'Ribs down, glutes tight.',
+  arms: 'Hands all the way overhead.',
+  legs: 'Feet wider than your shoulders.',
+  head: 'Ears stacked over shoulders.',
+  slouch: 'Sit tall on your sit bones.',
+  tilt: 'Relax both shoulders down evenly.',
+  headtilt: 'Keep your eyes level.',
+  down: 'Glide back, don’t nod down.',
+};
 
 function ScoreRing({ score }: { score: number | null }) {
   const color = scoreColor(score);
@@ -369,6 +441,11 @@ const st = StyleSheet.create({
   pbTitle: { color: C.text, fontSize: 17, fontWeight: '900' },
   pbSub: { color: C.muted, fontSize: 13, marginTop: 1 },
   compare: { gap: 10 },
+  whyRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
+  whyLink: { color: C.accent, fontSize: 13, fontWeight: '800' },
+  whyCompare: { flexDirection: 'row', gap: 10 },
+  whyCue: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, backgroundColor: C.accentSoft, borderRadius: 14, padding: 12 },
+  unscored: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   xpCard: { backgroundColor: C.xpSoft, borderRadius: 22, padding: 16, gap: 10 },
   xpHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   xpGain: { color: C.xpInk, fontSize: 28, fontWeight: '900' },
