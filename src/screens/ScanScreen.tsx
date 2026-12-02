@@ -32,7 +32,7 @@ import { ROUTINES } from '../core/routines';
 import { useNav } from '../navigation';
 import { Coach } from '../services/coach';
 import { addScan, loadScans } from '../services/storage';
-import { C, R, S, SHADOW, T, scoreColor, tabular } from '../theme';
+import { C, R, S, SHADOW, T, scoreColor, tabular, themed } from '../theme';
 
 const CAPTURE_MS = 2000;
 const STEP_TEXT: Record<ScanPhase, { title: string; how: string }> = {
@@ -330,7 +330,7 @@ function Results({ record, previous, onAgain }: { record: ScanRecord; previous: 
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.bg },
   center: { alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24 },
   muted: { color: C.muted, fontSize: 13, lineHeight: 18 },
@@ -364,4 +364,4 @@ const s = StyleSheet.create({
   fix: { backgroundColor: C.accent, borderRadius: R.xl, padding: S.lg, gap: S.sm, ...SHADOW.accent },
   fixTitle: { color: C.accentInk, fontSize: 19, fontWeight: '900' },
   fixWhy: { color: 'rgba(255,255,255,0.92)', fontSize: 14, lineHeight: 20 },
-});
+}));

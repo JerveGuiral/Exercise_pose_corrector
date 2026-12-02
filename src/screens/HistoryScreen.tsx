@@ -12,7 +12,7 @@ import type { SessionRecord } from '../core/models';
 import { useNav } from '../navigation';
 import type { ScanRecord } from '../core/postureScan';
 import { clearHistory, loadHistory, loadScans } from '../services/storage';
-import { C, R, S, SHADOW, scoreColor, tabular } from '../theme';
+import { C, R, S, SHADOW, scoreColor, tabular, themed } from '../theme';
 import { Text } from '../components/Text';
 
 const DAY_MS = 864e5;
@@ -79,7 +79,7 @@ export function HistoryScreen() {
         <View style={s.rowBetween}>
           <Caption icon="calendar-week">Last 7 days</Caption>
           <Text style={s.weekNote}>
-            Active <Text style={{ color: C.accent, fontWeight: '900' }}>{activeDays}</Text>/7 days
+            Active <Text style={{ color: C.link, fontWeight: '900' }}>{activeDays}</Text>/7 days
           </Text>
         </View>
         <View style={s.week}>
@@ -157,7 +157,7 @@ export function HistoryScreen() {
         <Text style={[s.title, { flex: 1 }]}>Progress</Text>
         {all && all.length > 0 && (
           <Pressable onPress={() => setReportOpen(true)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Share progress report" style={s.reportBtn}>
-            <MaterialCommunityIcons name="file-chart-outline" size={20} color={C.accent} />
+            <MaterialCommunityIcons name="file-chart-outline" size={20} color={C.link} />
             <Text style={s.reportText}>Report</Text>
           </Pressable>
         )}
@@ -225,7 +225,7 @@ export function HistoryScreen() {
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.bg },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: S.lg, paddingVertical: S.md, minHeight: 64 },
   title: { color: C.text, fontSize: 22, fontWeight: '900' },
@@ -234,7 +234,7 @@ const s = StyleSheet.create({
   emptyWrap: { flex: 1, paddingHorizontal: S.lg, justifyContent: 'center' },
   muted: { color: C.muted, textAlign: 'center', lineHeight: 20 },
   reportBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 44, paddingHorizontal: 12, borderRadius: R.md, backgroundColor: C.accentSoft, marginRight: 8 },
-  reportText: { color: C.accent, fontSize: 14, fontWeight: '800' },
+  reportText: { color: C.link, fontSize: 14, fontWeight: '800' },
   scanNow: { fontSize: 24, fontWeight: '900' },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   weekNote: { color: C.muted, fontSize: 13, fontWeight: '700' },
@@ -245,4 +245,4 @@ const s = StyleSheet.create({
   dayCount: { color: C.accentInk, fontSize: 13, fontWeight: '900' },
   dayLabel: { color: C.muted, fontSize: 11, fontWeight: '700' },
   sectionHead: { paddingTop: S.sm, paddingBottom: S.sm },
-});
+}));

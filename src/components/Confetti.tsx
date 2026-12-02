@@ -1,10 +1,13 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { Animated, Dimensions, Easing, StyleSheet, View } from 'react-native';
 
+import { prefersReducedMotion } from '../theme';
+
 const COLORS = ['#14B8A6', '#FF7A59', '#FFC93C', '#8B5CF6', '#38BDF8', '#FB7185', '#4ADE80'];
 
 /** One-shot confetti burst for wins (personal best, badge, level up). Purely decorative. */
 export function Confetti({ count = 42, duration = 2600 }: { count?: number; duration?: number }) {
+  const reduced = prefersReducedMotion();
   const { width, height } = Dimensions.get('window');
   const progress = useRef(new Animated.Value(0)).current;
 
@@ -28,6 +31,7 @@ export function Confetti({ count = 42, duration = 2600 }: { count?: number; dura
     Animated.timing(progress, { toValue: 1, duration, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
   }, [progress, duration]);
 
+  if (reduced) return null;
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       {pieces.map((p, i) => {

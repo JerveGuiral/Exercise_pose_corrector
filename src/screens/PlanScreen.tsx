@@ -23,7 +23,7 @@ import {
 import { describeStep, estimateMinutes } from '../core/routines';
 import { useNav } from '../navigation';
 import { loadPlan, savePlan } from '../services/storage';
-import { C, R, S, SHADOW, T, tabular, tintFor } from '../theme';
+import { C, R, S, SHADOW, T, tabular, tintFor, themed } from '../theme';
 import { Text } from '../components/Text';
 
 type IconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
@@ -124,7 +124,7 @@ function ChoosePlan({ onPick, onCancel }: { onPick: (t: PlanTemplate) => void; o
             )}
             <View style={s.tHead}>
               <View style={s.tIcon}>
-                <MaterialCommunityIcons name={t.icon as IconName} size={26} color={C.accent} />
+                <MaterialCommunityIcons name={t.icon as IconName} size={26} color={C.link} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={T.headline}>{t.title}</Text>
@@ -183,7 +183,7 @@ function ActivePlan({ plan, onNew }: { plan: PlanState; onNew: () => void }) {
           <View style={s.grid} accessible accessibilityLabel={`${plan.done} of ${total} sessions completed`}>
             {Array.from({ length: t.weeks }, (_, w) => (
               <View key={w} style={s.weekCol}>
-                <Text style={[s.weekLabel, w + 1 === week && next && { color: C.accent }]}>W{w + 1}</Text>
+                <Text style={[s.weekLabel, w + 1 === week && next && { color: C.link }]}>W{w + 1}</Text>
                 {Array.from({ length: t.perWeek }, (_, d) => {
                   const idx = w * t.perWeek + d;
                   const done = idx < plan.done;
@@ -232,7 +232,7 @@ function ActivePlan({ plan, onNew }: { plan: PlanState; onNew: () => void }) {
               accessibilityLabel={`Start ${next.title}`}
               style={({ pressed }) => [s.startBtn, pressed && { transform: [{ scale: 0.97 }] }]}
             >
-              <MaterialCommunityIcons name="play" size={22} color={C.accent} />
+              <MaterialCommunityIcons name="play" size={22} color={C.link} />
               <Text style={s.startText}>Start session</Text>
             </Pressable>
           </View>
@@ -269,7 +269,7 @@ function Rule({ icon, color, text }: { icon: IconName; color: string; text: stri
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.bg },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: S.lg, paddingVertical: S.md, minHeight: 64 },
   iconBtn: { width: 44, height: 44, borderRadius: R.md, backgroundColor: C.panel, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center', ...SHADOW.sm },
@@ -286,7 +286,7 @@ const s = StyleSheet.create({
   icons: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 },
   miniIcon: { width: 34, height: 34, borderRadius: 10, backgroundColor: C.panel2, alignItems: 'center', justifyContent: 'center' },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  count: { color: C.accent, fontSize: 30, fontWeight: '900' },
+  count: { color: C.link, fontSize: 30, fontWeight: '900' },
   countOf: { color: C.muted, fontSize: 16 },
   grid: { flexDirection: 'row', justifyContent: 'space-between' },
   weekCol: { alignItems: 'center', gap: 6 },
@@ -302,9 +302,9 @@ const s = StyleSheet.create({
   stepName: { flex: 1, color: C.accentInk, fontSize: 16, fontWeight: '800' },
   stepTarget: { color: C.accentInk, fontSize: 15, fontWeight: '700' },
   lvl: { backgroundColor: C.panel, borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 2 },
-  lvlText: { color: C.accent, fontSize: 11, fontWeight: '900' },
+  lvlText: { color: C.link, fontSize: 11, fontWeight: '900' },
   startBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: C.panel, borderRadius: R.lg, minHeight: 52 },
-  startText: { color: C.accent, fontSize: 17, fontWeight: '900' },
+  startText: { color: C.link, fontSize: 17, fontWeight: '900' },
   rule: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   ruleText: { flex: 1, color: C.text, fontSize: 14, lineHeight: 20 },
-});
+}));

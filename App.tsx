@@ -9,7 +9,7 @@ import {
 } from '@expo-google-fonts/nunito';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, View, useColorScheme } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { DEFAULT_PROFILE, DEFAULT_SETTINGS, type UserProfile, type WorkoutSettings } from './src/core/models';
@@ -34,7 +34,7 @@ import { applyRestored } from './src/services/cloudApply';
 import { updatePip } from './src/services/pip';
 import { onReminderTap, refreshStreakSaver } from './src/services/reminders';
 import { loadHistory, loadOnboarded, loadProfile, loadReminders, loadSettings, saveProfile, saveReminders, saveSettings } from './src/services/storage';
-import { C } from './src/theme';
+import { C, applyTheme, prefersReducedMotion, setReducedMotion, themeMode, themeVersion } from './src/theme';
 
 type Boot = { settings: WorkoutSettings; profile: UserProfile; reminders: ReminderPrefs; onboarded: boolean };
 
@@ -43,6 +43,20 @@ export default function App() {
   // Rounded Nunito font; if it fails to load the app still starts with the system font.
   const [fontsLoaded, fontError] = useFonts({ Nunito_400Regular, Nunito_500Medium, Nunito_600SemiBold, Nunito_700Bold, Nunito_800ExtraBold, Nunito_900Black });
   const ready = boot && (fontsLoaded || fontError);
+
+  // Appearance: follow the phone's dark mode / reduced motion unless the user picked one.
+  const systemScheme = useColorScheme();
+  const [systemReduce, setSystemReduce] = useState(false);
+  useEffect(() => {
+    AccessibilityInfo.isReduceMotionEnabled().then(setSystemReduce).catch(() => {});
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setSystemReduce);
+    return () => sub.remove();
+  }, []);
+  const themePref = boot?.settings.theme ?? 'system';
+  // Applied during render so every style built below already uses the right palette.
+  applyTheme(themePref === 'system' ? (systemScheme === 'dark' ? 'dark' : 'light') : themePref);
+  const motionPref = boot?.settings.reduceMotion ?? 'system';
+  setReducedMotion(motionPref === 'on' ? true : motionPref === 'off' ? false : systemReduce);
 
   useEffect(() => {
     Promise.all([
@@ -79,7 +93,7 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <StatusBar style="dark" />
+      <StatusBar style={themeMode() === 'dark' ? 'light' : 'dark'} />
       {ready ? (
         <NavProvider
           settings={boot.settings}
@@ -94,7 +108,7 @@ export default function App() {
         </NavProvider>
       ) : (
         <View style={{ flex: 1, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center' }}>
-          <ActivityIndicator color={C.accent} />
+          <ActivityIndicator color={C.link} />
         </View>
       )}
     </SafeAreaProvider>
@@ -126,6 +140,16 @@ function Router() {
     [reset],
   );
 
+  // Re-mount the current screen when the theme or motion setting changes so every style and
+  // animation picks it up (navigation state lives above this, so you stay on the same screen).
+  return (
+    <View key={`${themeVersion()}-${prefersReducedMotion()}`} style={{ flex: 1, backgroundColor: C.bg }}>
+      {screenFor(route)}
+    </View>
+  );
+}
+
+function screenFor(route: Route) {
   switch (route.name) {
     case 'onboarding':
       return <OnboardingScreen />;

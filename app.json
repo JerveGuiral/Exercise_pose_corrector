@@ -4,7 +4,7 @@
     "slug": "posture-corrector",
     "version": "1.0.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "backgroundColor": "#F6F4FF",
     "icon": "./assets/icon.png",
     "ios": {

@@ -7,7 +7,7 @@ import Svg, { Circle, Defs, Line, LinearGradient as SvgGradient, Path, Rect, Sto
 import type { SessionRecord } from '../core/models';
 import { exerciseById } from '../core/exercises';
 import { formatDuration } from '../core/models';
-import { C, R, S, SHADOW, T, scoreColor, tabular, tintFor } from '../theme';
+import { C, R, S, SHADOW, T, scoreColor, tabular, tintFor, prefersReducedMotion, themed } from '../theme';
 import { ExerciseIcon } from './ExerciseIcon';
 import { Text } from './Text';
 
@@ -104,6 +104,8 @@ export function FadeSlideIn({
     }).start();
   }, [anim, delay]);
   const translateY = anim.interpolate({ inputRange: [0, 1], outputRange: [12, 0] });
+  // Reduced motion: show content straight away, no slide.
+  if (prefersReducedMotion()) return <View style={style}>{children}</View>;
   return <Animated.View style={[style, { opacity: anim, transform: [{ translateY }] }]}>{children}</Animated.View>;
 }
 
@@ -520,7 +522,7 @@ export function EmptyState({
       {art ??
         (icon && (
           <View style={s.emptyIcon}>
-            <MaterialCommunityIcons name={icon} size={30} color={C.accent} />
+            <MaterialCommunityIcons name={icon} size={30} color={C.link} />
           </View>
         ))}
       <Text style={s.emptyTitle}>{title}</Text>
@@ -600,7 +602,7 @@ export function SessionRow({ record, onPress }: { record: SessionRecord; onPress
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   caption: { fontSize: 12, letterSpacing: 0.6, fontWeight: '800', color: C.muted, flexShrink: 1 },
   captionRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   captionIcon: { width: 24, height: 24, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
@@ -617,7 +619,7 @@ const s = StyleSheet.create({
   stepBtn: { width: 44, height: 44, borderRadius: R.md, backgroundColor: C.panel, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center', ...SHADOW.sm },
   stepValue: { minWidth: 48, textAlign: 'center', color: C.text, fontSize: 17, fontWeight: '800' },
   sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  sectionAction: { color: C.accent, fontSize: 13, fontWeight: '800' },
+  sectionAction: { color: C.link, fontSize: 13, fontWeight: '800' },
   empty: { alignItems: 'center', gap: S.sm, padding: S.xxl, ...SHADOW.md },
   emptyIcon: { width: 60, height: 60, borderRadius: R.xl, backgroundColor: C.accentSoft, alignItems: 'center', justifyContent: 'center' },
   emptyTitle: { ...T.headline, fontSize: 19, textAlign: 'center' },
@@ -658,4 +660,4 @@ const s = StyleSheet.create({
   rowTitle: { color: C.text, fontWeight: '700', fontSize: 15 },
   rowSub: { color: C.muted, fontSize: 12, marginTop: 2 },
   rowScore: { fontSize: 22, fontWeight: '800' },
-});
+}));

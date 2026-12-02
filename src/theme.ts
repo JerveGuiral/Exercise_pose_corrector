@@ -1,10 +1,10 @@
 import type { TextStyle, ViewStyle } from 'react-native';
 
 /**
- * "Berry & mint" palette. Text colours meet WCAG AA (4.5:1+) on their backgrounds:
- * text 15.8:1 and muted 5.4:1 on white; white on accent 5.6:1.
+ * "Berry & mint" palettes. Every text colour meets WCAG AA (4.5:1+) on the backgrounds it is
+ * used on, in both light and dark (checked with a contrast script during development).
  */
-export const C = {
+const LIGHT = {
   bg: '#F6F4FF',
   panel: '#FFFFFF',
   panel2: '#F1EEFC',
@@ -16,6 +16,8 @@ export const C = {
   accentDeep: '#4B32C9',
   accentSoft: '#EEE9FF',
   accentInk: '#FFFFFF',
+  /** Violet for text and icons on surfaces (buttons use accent + accentInk). */
+  link: '#6044EA',
   coral: '#FF6B6B',
   coralSoft: '#FFECEC',
   good: '#16A34A',
@@ -53,24 +55,155 @@ export const C = {
   skyInk: '#1D4ED8',
   pink: '#FFE3EE',
   pinkInk: '#BE185D',
-  /** XP / levels: gold, with dark ink for readable text on it. */
+  /** XP / levels: gold fill, xpOn = text on gold, xpInk = text on the soft gold tint. */
   xp: '#FFB020',
+  xpOn: '#4A2E00',
   xpInk: '#6B4200',
   xpSoft: '#FFF5DB',
-} as const;
+  /** Today's Pip card gradient. */
+  pipFrom: '#ECE5FF',
+  pipTo: '#FFE1EF',
+};
+
+export type Palette = { [K in keyof typeof LIGHT]: string };
+
+const DARK: Palette = {
+  bg: '#13111D',
+  panel: '#1D1A2C',
+  panel2: '#27233B',
+  panel3: '#38334F',
+  line: '#322D47',
+  text: '#F2EFFF',
+  muted: '#B4AFD1',
+  accent: '#6F57F2',
+  accentDeep: '#4B32C9',
+  accentSoft: '#2B2550',
+  accentInk: '#FFFFFF',
+  link: '#A897FF',
+  coral: '#FF8A8A',
+  coralSoft: '#3A2026',
+  good: '#4ADE80',
+  goodSoft: '#173626',
+  bad: '#FF6B81',
+  badSoft: '#3D1A24',
+  warn: '#FBBF24',
+  warnSoft: '#3A2E12',
+  sky: '#7DB8FF',
+  gold: '#F59E0B',
+  silver: '#94A3B8',
+  bronze: '#D9893A',
+  scrim: 'rgba(0,0,0,0.62)',
+  backdrop: 'rgba(0,0,0,0.6)',
+  badInk: '#FFB3C0',
+  ink: '#0B0A12',
+  live: '#4ADE80',
+  liveWarn: '#FBBF24',
+  liveAccent: '#2DD4BF',
+  liveAccentSoft: '#5EEAD4',
+  onDark: '#F8FAFC',
+  onDarkMuted: 'rgba(255,255,255,0.82)',
+  glassLine: 'rgba(255,255,255,0.16)',
+  mint: '#143A32',
+  mintInk: '#6EE7C8',
+  peach: '#3A2418',
+  peachInk: '#FFB48A',
+  lilac: '#2B2550',
+  lilacInk: '#C9BBFF',
+  lemon: '#3A3110',
+  lemonInk: '#FDE68A',
+  skySoft: '#162A45',
+  skyInk: '#93C5FD',
+  pink: '#3A1A2B',
+  pinkInk: '#F9A8D4',
+  xp: '#FFB020',
+  xpOn: '#3A2400',
+  xpInk: '#FFD27A',
+  xpSoft: '#3A2E12',
+  pipFrom: '#2A2448',
+  pipTo: '#3A2038',
+};
+
+/** The live palette. Read it at render time (or inside `themed`) so a theme switch takes effect. */
+export const C: Palette = { ...LIGHT };
+
+export const PALETTES = { light: LIGHT, dark: DARK };
 
 /**
  * Colour means something: one colour per exercise category, used the same way everywhere
  * (solid = icon badge, bg = soft tint, ink = readable text on the tint, AA contrast).
  */
 export type Category = 'strength' | 'cardio' | 'core' | 'posture';
+type CategoryStyle = { label: string; solid: string; bg: string; ink: string; icon: string };
 
-export const CATEGORY: Record<Category, { label: string; solid: string; bg: string; ink: string; icon: string }> = {
+const CATEGORY_LIGHT: Record<Category, CategoryStyle> = {
   strength: { label: 'Strength', solid: '#6044EA', bg: '#EEE9FF', ink: '#4B32C9', icon: 'arm-flex' },
   cardio: { label: 'Cardio', solid: '#E5484D', bg: '#FFE8E9', ink: '#A51D24', icon: 'heart-pulse' },
   core: { label: 'Core', solid: '#D97706', bg: '#FFF1D6', ink: '#7A4600', icon: 'shield-half-full' },
   posture: { label: 'Posture', solid: '#0E9F8A', bg: '#DBF6F0', ink: '#0A6457', icon: 'human-handsup' },
 };
+const CATEGORY_DARK: Record<Category, CategoryStyle> = {
+  strength: { label: 'Strength', solid: '#6F57F2', bg: '#2B2550', ink: '#C9BBFF', icon: 'arm-flex' },
+  cardio: { label: 'Cardio', solid: '#E5484D', bg: '#3D1A1F', ink: '#FCA5A5', icon: 'heart-pulse' },
+  core: { label: 'Core', solid: '#C26A06', bg: '#3A2A10', ink: '#FCD34D', icon: 'shield-half-full' },
+  posture: { label: 'Posture', solid: '#0E8C7A', bg: '#123A33', ink: '#5EEAD4', icon: 'human-handsup' },
+};
+
+export const CATEGORY: Record<Category, CategoryStyle> = {
+  strength: { ...CATEGORY_LIGHT.strength },
+  cardio: { ...CATEGORY_LIGHT.cardio },
+  core: { ...CATEGORY_LIGHT.core },
+  posture: { ...CATEGORY_LIGHT.posture },
+};
+
+// ---------------------------------------------------------------- theme switching
+
+export type ThemeMode = 'light' | 'dark';
+let mode: ThemeMode = 'light';
+let version = 0;
+
+/** Switches the live palette. Re-render the app afterwards (the root keys on `themeVersion()`). */
+export function applyTheme(next: ThemeMode): boolean {
+  if (next === mode) return false;
+  mode = next;
+  version++;
+  Object.assign(C, next === 'dark' ? DARK : LIGHT);
+  const cats = next === 'dark' ? CATEGORY_DARK : CATEGORY_LIGHT;
+  for (const k of Object.keys(cats) as Category[]) Object.assign(CATEGORY[k], cats[k]);
+  return true;
+}
+export const themeMode = (): ThemeMode => mode;
+export const themeVersion = (): number => version;
+
+/**
+ * Styles that follow the theme: `const s = themed(() => StyleSheet.create({...}))`.
+ * Builds lazily and rebuilds after a theme switch; reading `s.card` always gets current colours.
+ */
+export function themed<T extends object>(factory: () => T): T {
+  let built: T | null = null;
+  let builtFor = -1;
+  const current = () => {
+    if (!built || builtFor !== version) {
+      built = factory();
+      builtFor = version;
+    }
+    return built;
+  };
+  return new Proxy({} as T, {
+    get: (_t, prop) => (current() as Record<string | symbol, unknown>)[prop],
+    has: (_t, prop) => prop in current(),
+    ownKeys: () => Reflect.ownKeys(current()),
+    getOwnPropertyDescriptor: (_t, prop) => Object.getOwnPropertyDescriptor(current(), prop),
+  });
+}
+
+// ---------------------------------------------------------------- reduced motion
+
+let reducedMotion = false;
+/** True when the user (or the phone's accessibility setting) asked for less motion. */
+export const prefersReducedMotion = (): boolean => reducedMotion;
+export function setReducedMotion(v: boolean): void {
+  reducedMotion = v;
+}
 
 export const EXERCISE_CATEGORY: Record<string, Category> = {
   squat: 'strength',
@@ -123,15 +256,15 @@ export const S = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24, xxxl: 32 } as 
 /** Corner radii. */
 export const R = { sm: 10, md: 14, lg: 18, xl: 24, xxl: 30, pill: 999 } as const;
 
-/** Type scale. */
-export const T: Record<'display' | 'title' | 'headline' | 'body' | 'label' | 'caption', TextStyle> = {
-  display: { fontSize: 30, lineHeight: 38, fontWeight: '900', color: '#1E1B3A', letterSpacing: -0.3 },
-  title: { fontSize: 23, lineHeight: 30, fontWeight: '900', color: '#1E1B3A' },
-  headline: { fontSize: 17, lineHeight: 23, fontWeight: '800', color: '#1E1B3A' },
-  body: { fontSize: 15, lineHeight: 22, fontWeight: '600', color: '#1E1B3A' },
-  label: { fontSize: 13, lineHeight: 18, fontWeight: '700', color: '#625E85' },
-  caption: { fontSize: 12, lineHeight: 16, fontWeight: '800', color: '#625E85', letterSpacing: 0.6 },
-};
+/** Type scale (follows the theme). */
+export const T: Record<'display' | 'title' | 'headline' | 'body' | 'label' | 'caption', TextStyle> = themed(() => ({
+  display: { fontSize: 30, lineHeight: 38, fontWeight: '900', color: C.text, letterSpacing: -0.3 },
+  title: { fontSize: 23, lineHeight: 30, fontWeight: '900', color: C.text },
+  headline: { fontSize: 17, lineHeight: 23, fontWeight: '800', color: C.text },
+  body: { fontSize: 15, lineHeight: 22, fontWeight: '600', color: C.text },
+  label: { fontSize: 13, lineHeight: 18, fontWeight: '700', color: C.muted },
+  caption: { fontSize: 12, lineHeight: 16, fontWeight: '800', color: C.muted, letterSpacing: 0.6 },
+}));
 
 /** Minimum touch target (Android/iOS guidelines). */
 export const TOUCH = 48;

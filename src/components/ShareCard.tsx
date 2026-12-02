@@ -7,7 +7,7 @@ import { captureRef } from 'react-native-view-shot';
 import { exerciseById } from '../core/exercises';
 import { type AvatarStyle, type SessionRecord, formatDuration } from '../core/models';
 import { cleanRepsOf } from '../core/sync';
-import { C, R, S, tabular } from '../theme';
+import { C, R, S, tabular, themed } from '../theme';
 import { ExerciseIcon } from './ExerciseIcon';
 import { Mascot } from './Mascot';
 import { Button, Sheet } from './ui';
@@ -107,7 +107,7 @@ function Stat({ value, label }: { value: string; label: string }) {
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   card: { backgroundColor: C.accent, borderRadius: R.xxl, padding: S.xl, gap: S.lg },
   top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   brand: { color: C.accentInk, fontSize: 20, fontWeight: '900' },
@@ -125,4 +125,4 @@ const s = StyleSheet.create({
   footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   footerText: { color: C.onDarkMuted, fontSize: 12, fontWeight: '700' },
   error: { color: C.badInk, backgroundColor: C.badSoft, borderRadius: R.md, padding: 10, marginTop: S.md, fontWeight: '700' },
-});
+}));

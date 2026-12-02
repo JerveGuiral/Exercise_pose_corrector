@@ -11,7 +11,7 @@ import { type AvatarStyle, type FitnessGoal, type SessionRecord, type UserProfil
 import { useNav } from '../navigation';
 import { useUser } from '../services/cloud';
 import { loadHistory } from '../services/storage';
-import { C, SHADOW, scoreColor } from '../theme';
+import { C, SHADOW, scoreColor, themed } from '../theme';
 import { Text, TextInput } from '../components/Text';
 
 const GOALS: ReadonlyArray<{ id: FitnessGoal; label: string; icon: React.ComponentProps<typeof MaterialCommunityIcons>['name'] }> = [
@@ -58,7 +58,7 @@ export function ProfileScreen() {
             <Mascot size={82} mood="happy" theme={profile.avatar} />
             <Text style={s.name}>{profile.name.trim() || 'Add your name'}</Text>
             <View style={s.goalPill}>
-              <MaterialCommunityIcons name={goalInfo.icon} size={15} color={C.accent} />
+              <MaterialCommunityIcons name={goalInfo.icon} size={15} color={C.link} />
               <Text style={s.goalText}>{goalInfo.label}</Text>
             </View>
             <View style={s.metaRow}>
@@ -81,7 +81,7 @@ export function ProfileScreen() {
           <Card style={s.summaryCard}>
             <View style={s.summaryRow}>
               <View style={s.summaryIcon}>
-                <MaterialCommunityIcons name="arm-flex-outline" size={22} color={C.accent} />
+                <MaterialCommunityIcons name="arm-flex-outline" size={22} color={C.link} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={s.summaryLabel}>Lifetime reps completed</Text>
@@ -132,7 +132,7 @@ function MenuRow({ icon, label, hint, onPress }: { icon: React.ComponentProps<ty
       style={({ pressed }) => [s.menuRow, pressed && { opacity: 0.7 }]}
     >
       <View style={s.summaryIcon}>
-        <MaterialCommunityIcons name={icon} size={20} color={C.accent} />
+        <MaterialCommunityIcons name={icon} size={20} color={C.link} />
       </View>
       <View style={{ flex: 1 }}>
         <Text style={s.summaryLabel}>{label}</Text>
@@ -298,7 +298,7 @@ function EditProfileModal({
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.bg },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12 },
   title: { color: C.text, fontSize: 22, fontWeight: '900' },
@@ -307,7 +307,7 @@ const s = StyleSheet.create({
   profileCard: { alignItems: 'center', gap: 10, paddingVertical: 20, ...SHADOW.md },
   name: { color: C.text, fontSize: 22, fontWeight: '900' },
   goalPill: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.accentSoft, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 5 },
-  goalText: { color: C.accent, fontSize: 12, fontWeight: '800' },
+  goalText: { color: C.link, fontSize: 12, fontWeight: '800' },
   metaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 2 },
   metaBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: C.panel2, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 },
   metaText: { color: C.text, fontSize: 13, fontWeight: '700' },
@@ -317,7 +317,7 @@ const s = StyleSheet.create({
   summaryIcon: { width: 44, height: 44, borderRadius: 13, backgroundColor: C.accentSoft, alignItems: 'center', justifyContent: 'center' },
   summaryLabel: { color: C.text, fontSize: 15, fontWeight: '700' },
   summarySub: { color: C.muted, fontSize: 12, marginTop: 1 },
-  summaryNum: { color: C.accent, fontSize: 24, fontWeight: '900' },
+  summaryNum: { color: C.link, fontSize: 24, fontWeight: '900' },
   menu: { paddingVertical: 4, ...SHADOW.md },
   menuRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, minHeight: 56 },
   divider: { height: 1, backgroundColor: C.line },
@@ -342,4 +342,4 @@ const s = StyleSheet.create({
   goalOptionOn: { backgroundColor: C.accent, borderColor: C.accent },
   goalOptionTxt: { color: C.text, fontSize: 13, fontWeight: '700' },
   sheetFooter: { flexDirection: 'row', gap: 10, marginTop: 16 },
-});
+}));

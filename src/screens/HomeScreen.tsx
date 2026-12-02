@@ -17,7 +17,7 @@ import { useNav } from '../navigation';
 import { loadHistory, loadPlan, loadScans } from '../services/storage';
 import type { ScanRecord } from '../core/postureScan';
 import { levelFor, nextAccessory, pipSays, totalXp } from '../core/xp';
-import { C, CATEGORY, type Category, R, S, SHADOW, T, categoryOf, scoreColor, tabular, tintFor } from '../theme';
+import { C, CATEGORY, type Category, R, S, SHADOW, T, categoryOf, scoreColor, tabular, tintFor, themed } from '../theme';
 import { Text } from '../components/Text';
 
 const WEEK_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
@@ -143,7 +143,7 @@ export function HomeScreen() {
             accessibilityLabel={`Pip says: ${talk.text}. Level ${lvl.level}, ${lvl.into} of ${lvl.need} XP.`}
             style={({ pressed }) => [{ borderRadius: R.xxl }, SHADOW.sm, pressed && { transform: [{ scale: 0.985 }] }]}
           >
-            <GradientCard from="#ECE5FF" to="#FFE1EF" style={s.pipCard}>
+            <GradientCard from={C.pipFrom} to={C.pipTo} style={s.pipCard}>
             <Mascot size={104} mood={talk.mood} theme={profile.avatar} />
             <View style={{ flex: 1, gap: 8 }}>
               <View style={s.bubble}>
@@ -152,7 +152,7 @@ export function HomeScreen() {
               </View>
               <View style={s.lvlRow}>
                 <View style={s.lvlPill}>
-                  <MaterialCommunityIcons name="star-four-points" size={12} color={C.xpInk} />
+                  <MaterialCommunityIcons name="star-four-points" size={12} color={C.xpOn} />
                   <Text style={s.lvlText}>Lv {lvl.level}</Text>
                 </View>
                 <Text style={[s.xpText, tabular]}>
@@ -193,7 +193,7 @@ export function HomeScreen() {
               accessibilityLabel={`Start ${next.title}`}
               style={({ pressed }) => [s.nextBtn, pressed && { transform: [{ scale: 0.97 }], opacity: 0.92 }]}
             >
-              <MaterialCommunityIcons name="play" size={22} color={C.accent} />
+              <MaterialCommunityIcons name="play" size={22} color={C.link} />
               <Text style={s.nextBtnText}>Start now</Text>
             </Pressable>
           </GradientCard>
@@ -207,7 +207,7 @@ export function HomeScreen() {
             style={({ pressed }) => [s.focusRow, pressed && { opacity: 0.85 }]}
           >
             <View style={s.focusIcon}>
-              <MaterialCommunityIcons name="timer-sand" size={22} color={C.accent} />
+              <MaterialCommunityIcons name="timer-sand" size={22} color={C.link} />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={s.focusTitle}>Studying or working?</Text>
@@ -255,7 +255,7 @@ export function HomeScreen() {
             </ProgressRing>
             <View style={{ flex: 1, gap: 8 }}>
               <View style={s.iconTitle}>
-                <MaterialCommunityIcons name={week.done >= week.goal ? 'party-popper' : 'calendar-check'} size={20} color={C.accent} />
+                <MaterialCommunityIcons name={week.done >= week.goal ? 'party-popper' : 'calendar-check'} size={20} color={C.link} />
                 <Text style={T.headline}>{week.done >= week.goal ? 'Weekly goal hit!' : 'This week'}</Text>
               </View>
               <View style={s.weekDots}>
@@ -434,9 +434,9 @@ function ExerciseSheet({ exercise: e, onClose, onStart }: { exercise: Exercise |
             </View>
           )}
           <View style={s.tip}>
-            <MaterialCommunityIcons name="camera-outline" size={20} color={C.accent} style={{ marginTop: 1 }} />
+            <MaterialCommunityIcons name="camera-outline" size={20} color={C.link} style={{ marginTop: 1 }} />
             <View style={{ flex: 1, gap: 2 }}>
-              <Caption color={C.accent}>Camera setup</Caption>
+              <Caption color={C.link}>Camera setup</Caption>
               <Text style={s.tipText}>{e.cameraTip}</Text>
             </View>
           </View>
@@ -458,7 +458,7 @@ function ExerciseSheet({ exercise: e, onClose, onStart }: { exercise: Exercise |
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.bg },
   top: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 12, paddingBottom: 4 },
   hello: { color: C.muted, fontSize: 14, fontWeight: '700' },
@@ -470,7 +470,7 @@ const s = StyleSheet.create({
   bubbleText: { color: C.text, fontSize: 14, lineHeight: 19, fontWeight: '700' },
   lvlRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   lvlPill: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: C.xp, borderRadius: R.pill, paddingHorizontal: 9, paddingVertical: 3 },
-  lvlText: { color: C.xpInk, fontSize: 12, fontWeight: '900' },
+  lvlText: { color: C.xpOn, fontSize: 12, fontWeight: '900' },
   xpText: { color: C.lilacInk, fontSize: 13, fontWeight: '800' },
   xpBar: { height: 10, borderRadius: 5, backgroundColor: 'rgba(255,255,255,0.75)', overflow: 'hidden' },
   xpFill: { height: '100%', borderRadius: 5, backgroundColor: C.xp },
@@ -486,7 +486,7 @@ const s = StyleSheet.create({
   nextTitle: { color: C.accentInk, fontSize: 22, fontWeight: '900' },
   nextReason: { color: 'rgba(255,255,255,0.92)', fontSize: 15, lineHeight: 21 },
   nextBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: C.panel, borderRadius: R.lg, minHeight: 52 },
-  nextBtnText: { color: C.accent, fontSize: 17, fontWeight: '900' },
+  nextBtnText: { color: C.link, fontSize: 17, fontWeight: '900' },
   scanScore: { fontSize: 22, fontWeight: '900' },
   focusRow: { flexDirection: 'row', alignItems: 'center', gap: S.md, backgroundColor: C.panel, borderRadius: R.xl, borderWidth: 1, borderColor: C.line, padding: S.md, minHeight: 64, ...SHADOW.sm },
   focusIcon: { width: 44, height: 44, borderRadius: R.md, backgroundColor: C.accentSoft, alignItems: 'center', justifyContent: 'center' },
@@ -545,4 +545,4 @@ const s = StyleSheet.create({
   cue: { flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
   cueText: { flex: 1, color: C.text, lineHeight: 21, fontSize: 14 },
   sheetActions: { flexDirection: 'row', gap: 10, marginTop: 18 },
-});
+}));

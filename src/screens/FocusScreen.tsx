@@ -8,7 +8,7 @@ import { exerciseById } from '../core/exercises';
 import { ROUTINES, describeStep } from '../core/routines';
 import { useNav } from '../navigation';
 import { cancelFocusEnd, scheduleFocusEnd } from '../services/reminders';
-import { C, R, S, T, tabular } from '../theme';
+import { C, R, S, T, tabular, themed } from '../theme';
 import { Text } from '../components/Text';
 
 type Phase = 'idle' | 'focus' | 'break';
@@ -168,7 +168,7 @@ export function FocusScreen() {
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.bg },
   content: { paddingHorizontal: S.lg, paddingBottom: S.xxl, gap: S.md },
   timerCard: { alignItems: 'center', gap: S.lg, paddingVertical: S.xxl },
@@ -181,4 +181,4 @@ const s = StyleSheet.create({
   breakHead: { flexDirection: 'row', alignItems: 'center', gap: S.md },
   muted: { color: C.muted, fontSize: 13, lineHeight: 18, marginTop: 2 },
   note: { color: C.muted, fontSize: 13, lineHeight: 18, textAlign: 'center' },
-});
+}));

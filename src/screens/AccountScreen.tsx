@@ -8,7 +8,7 @@ import { isValidEmail } from '../core/sync';
 import { useNav } from '../navigation';
 import { applyRestored } from '../services/cloudApply';
 import { lastSyncAt, sendCode, signOut, syncNow, useUser, verifyCode } from '../services/cloud';
-import { C, R, S, T } from '../theme';
+import { C, R, S, T, themed } from '../theme';
 import { Text, TextInput } from '../components/Text';
 
 type IconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
@@ -86,13 +86,13 @@ export function AccountScreen() {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           {user === undefined ? (
-            <ActivityIndicator color={C.accent} style={{ marginTop: 40 }} />
+            <ActivityIndicator color={C.link} style={{ marginTop: 40 }} />
           ) : user ? (
             <FadeSlideIn style={{ gap: S.md }}>
               <Card style={{ gap: S.md }}>
                 <View style={s.row}>
                   <View style={s.icon}>
-                    <MaterialCommunityIcons name="account-check" size={24} color={C.accent} />
+                    <MaterialCommunityIcons name="account-check" size={24} color={C.link} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Caption>Signed in</Caption>
@@ -114,7 +114,7 @@ export function AccountScreen() {
             <FadeSlideIn style={{ gap: S.md }}>
               <View style={s.hero}>
                 <View style={s.heroIcon}>
-                  <MaterialCommunityIcons name="cloud-lock-outline" size={40} color={C.accent} />
+                  <MaterialCommunityIcons name="cloud-lock-outline" size={40} color={C.link} />
                 </View>
                 <Text style={[T.title, { textAlign: 'center' }]}>Keep your progress safe</Text>
                 <Text style={[s.muted, { textAlign: 'center' }]}>An account is optional. Everything keeps working offline.</Text>
@@ -210,13 +210,13 @@ export function AccountScreen() {
 function Perk({ icon, text }: { icon: IconName; text: string }) {
   return (
     <View style={s.row}>
-      <MaterialCommunityIcons name={icon} size={20} color={C.accent} />
+      <MaterialCommunityIcons name={icon} size={20} color={C.link} />
       <Text style={[s.body, { flex: 1 }]}>{text}</Text>
     </View>
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.bg },
   content: { paddingHorizontal: S.lg, paddingBottom: S.xxl, gap: S.md },
   row: { flexDirection: 'row', alignItems: 'center', gap: S.md },
@@ -230,4 +230,4 @@ const s = StyleSheet.create({
   codeInput: { fontSize: 28, letterSpacing: 10, textAlign: 'center' },
   error: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.badSoft, borderRadius: R.md, padding: 12 },
   errorText: { flex: 1, color: C.badInk, fontSize: 13, fontWeight: '700' },
-});
+}));

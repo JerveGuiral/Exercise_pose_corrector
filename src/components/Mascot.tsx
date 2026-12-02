@@ -9,6 +9,7 @@ import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, RadialGradient, Re
 import type { AvatarStyle } from '../core/models';
 import type { Accessory } from '../core/xp';
 import { pipAccessory } from '../services/pip';
+import { prefersReducedMotion } from '../theme';
 
 export type MascotMood = 'happy' | 'proud' | 'coaching' | 'cheer' | 'sleepy';
 
@@ -27,6 +28,7 @@ const GOLD = '#FFC93C';
 
 /** Random natural blink every 2.5–5 s. */
 function useBlink(enabled: boolean): boolean {
+  enabled = enabled && !prefersReducedMotion();
   const [closed, setClosed] = useState(false);
   useEffect(() => {
     if (!enabled) return;
@@ -48,6 +50,7 @@ function useBlink(enabled: boolean): boolean {
 
 /** Gentle idle bounce so Pip always feels alive. */
 function useBreath(enabled: boolean, speed = 1) {
+  enabled = enabled && !prefersReducedMotion();
   const v = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (!enabled) {
@@ -181,7 +184,7 @@ export function Mascot({
   const shades = accessory === 'shades';
 
   useEffect(() => {
-    if (!animated || armsUp) {
+    if (!animated || armsUp || prefersReducedMotion()) {
       wave.setValue(0);
       return;
     }

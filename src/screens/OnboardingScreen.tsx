@@ -11,7 +11,7 @@ import type { FitnessGoal } from '../core/models';
 import { useNav } from '../navigation';
 import { requestPermission as requestNotifications } from '../services/reminders';
 import { saveOnboarded } from '../services/storage';
-import { C, R, S, SHADOW, T } from '../theme';
+import { C, R, S, SHADOW, T, themed } from '../theme';
 import { Text, TextInput } from '../components/Text';
 
 type IconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
@@ -137,7 +137,7 @@ export function OnboardingScreen() {
           {step === 3 && (
             <FadeSlideIn key="camera" style={s.center}>
               <View style={s.bigIcon}>
-                <MaterialCommunityIcons name={cam.hasPermission ? 'check-circle-outline' : 'camera-outline'} size={48} color={C.accent} />
+                <MaterialCommunityIcons name={cam.hasPermission ? 'check-circle-outline' : 'camera-outline'} size={48} color={C.link} />
               </View>
               <Text style={[T.title, s.centerText]}>{cam.hasPermission ? 'Camera ready!' : 'I need to see you'}</Text>
               <Text style={[s.lead, s.centerText]}>
@@ -149,7 +149,7 @@ export function OnboardingScreen() {
           {step === 4 && (
             <FadeSlideIn key="remind" style={s.center}>
               <View style={s.bigIcon}>
-                <MaterialCommunityIcons name="bell-ring-outline" size={48} color={C.accent} />
+                <MaterialCommunityIcons name="bell-ring-outline" size={48} color={C.link} />
               </View>
               <Text style={[T.title, s.centerText]}>Want a nudge?</Text>
               <Text style={[s.lead, s.centerText]}>
@@ -173,7 +173,7 @@ export function OnboardingScreen() {
                 <Text style={T.headline}>{first.title}</Text>
                 <Text style={s.optionSub}>{first.reason}</Text>
                 <View style={s.setup}>
-                  <MaterialCommunityIcons name="cellphone-arrow-down" size={20} color={C.accent} />
+                  <MaterialCommunityIcons name="cellphone-arrow-down" size={20} color={C.link} />
                   <Text style={s.setupText}>
                     {first.exerciseId === 'posture'
                       ? 'Lean your phone against your screen or a book at eye level, about an arm’s length away.'
@@ -221,14 +221,14 @@ function Point({ icon, text }: { icon: IconName; text: string }) {
   return (
     <View style={s.point}>
       <View style={s.pointIcon}>
-        <MaterialCommunityIcons name={icon} size={20} color={C.accent} />
+        <MaterialCommunityIcons name={icon} size={20} color={C.link} />
       </View>
       <Text style={s.pointText}>{text}</Text>
     </View>
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.bg },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: S.lg, paddingVertical: S.md },
   backBtn: { width: 44, height: 44, borderRadius: R.md, backgroundColor: C.panel, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center', ...SHADOW.sm },
@@ -252,8 +252,8 @@ const s = StyleSheet.create({
   input: { backgroundColor: C.panel, borderRadius: R.lg, borderWidth: 2, borderColor: C.line, paddingHorizontal: S.lg, paddingVertical: 14, color: C.text, fontSize: 18, fontWeight: '700' },
   bigIcon: { width: 104, height: 104, borderRadius: 52, backgroundColor: C.accentSoft, alignItems: 'center', justifyContent: 'center', marginBottom: S.sm },
   firstCard: { backgroundColor: C.panel, borderRadius: R.xl, borderWidth: 1, borderColor: C.line, padding: S.lg, gap: 6, ...SHADOW.md },
-  firstCaption: { ...T.caption, color: C.accent },
+  firstCaption: { ...T.caption, color: C.link },
   setup: { flexDirection: 'row', gap: 10, backgroundColor: C.accentSoft, borderRadius: R.md, padding: S.md, marginTop: 6 },
   setupText: { flex: 1, color: C.text, fontSize: 14, lineHeight: 20 },
   footer: { paddingHorizontal: S.xl, paddingBottom: S.lg, paddingTop: S.sm, gap: S.sm },
-});
+}));

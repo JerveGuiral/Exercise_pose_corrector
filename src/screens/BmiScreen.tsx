@@ -7,7 +7,7 @@ import { Mascot } from '../components/Mascot';
 import { Button, Caption, Card, FadeSlideIn } from '../components/ui';
 import { computeBmi } from '../core/models';
 import { useNav } from '../navigation';
-import { C, SHADOW, tabular } from '../theme';
+import { C, SHADOW, tabular, themed } from '../theme';
 import { Text } from '../components/Text';
 
 type Unit = 'metric' | 'imperial';
@@ -129,7 +129,7 @@ export function BmiScreen() {
             </View>
 
             <View style={s.rangeRow}>
-              <MaterialCommunityIcons name="heart-pulse" size={18} color={C.accent} />
+              <MaterialCommunityIcons name="heart-pulse" size={18} color={C.link} />
               <Text style={s.rangeText}>
                 Healthy range for your height:{' '}
                 <Text style={{ fontWeight: '800', color: C.text }}>
@@ -162,7 +162,7 @@ export function BmiScreen() {
         <FadeSlideIn delay={150}>
           <View style={{ gap: 14 }}>
             <Card style={s.tipCard}>
-              <MaterialCommunityIcons name="lightbulb-outline" size={20} color={C.accent} />
+              <MaterialCommunityIcons name="lightbulb-outline" size={20} color={C.link} />
               <Text style={s.tipText}>{tip}</Text>
             </Card>
 
@@ -196,7 +196,7 @@ function MeasureCard({
   return (
     <Card style={s.measureCard}>
       <View style={s.measureHead}>
-        <MaterialCommunityIcons name={icon} size={18} color={C.accent} />
+        <MaterialCommunityIcons name={icon} size={18} color={C.link} />
         <Caption>{label}</Caption>
       </View>
       <Text style={[s.measureValue, tabular]}>{display}</Text>
@@ -237,7 +237,7 @@ function RepeatButton({ icon, label, onStep }: { icon: 'minus' | 'plus'; label: 
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   backBtn: { width: 42, height: 42, borderRadius: 13, backgroundColor: C.panel, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center', marginRight: 10, ...SHADOW.sm },
   screen: { flex: 1, backgroundColor: C.bg },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12 },
@@ -268,4 +268,4 @@ const s = StyleSheet.create({
   mBtn: { flex: 1, height: 42, borderRadius: 12, backgroundColor: C.panel, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center', ...SHADOW.sm },
   tipCard: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: C.accentSoft, borderColor: 'transparent' },
   tipText: { flex: 1, color: C.text, fontSize: 13, lineHeight: 19, fontWeight: '600' },
-});
+}));

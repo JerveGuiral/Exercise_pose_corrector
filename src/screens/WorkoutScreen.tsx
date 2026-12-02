@@ -27,7 +27,7 @@ import { uploadSession } from '../services/cloud';
 import { updatePip } from '../services/pip';
 import { refreshStreakSaver } from '../services/reminders';
 import { addSession, loadPlan, savePlan, saveReplay } from '../services/storage';
-import { C, R, SHADOW, scoreColor, tabular } from '../theme';
+import { C, R, SHADOW, scoreColor, tabular, themed } from '../theme';
 import { AnimatedText, Text } from '../components/Text';
 
 /** `sticky` bubbles (setup tips before Start) stay until the tip changes instead of auto-hiding. */
@@ -451,7 +451,7 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
               color: scoreColor(e.goodPercent),
               bg: e.goodPercent == null ? C.panel2 : e.goodPercent >= 85 ? C.goodSoft : C.warnSoft,
             },
-            { label: 'Best', value: formatDuration(e.bestStreakMs), icon: 'trophy-outline', color: C.accent, bg: C.accentSoft },
+            { label: 'Best', value: formatDuration(e.bestStreakMs), icon: 'trophy-outline', color: C.link, bg: C.accentSoft },
             {
               label: 'Breaks',
               value: String(e.breaks),
@@ -643,8 +643,8 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
             </Text>
             {tip.sub ? (
               <View style={s.coachSubRow}>
-                {tip.onPress ? <MaterialCommunityIcons name="gesture-tap" size={14} color={C.accent} /> : null}
-                <Text style={[s.coachSub, tip.onPress && { color: C.accent }]} numberOfLines={1}>
+                {tip.onPress ? <MaterialCommunityIcons name="gesture-tap" size={14} color={C.link} /> : null}
+                <Text style={[s.coachSub, tip.onPress && { color: C.link }]} numberOfLines={1}>
                   {tip.sub}
                 </Text>
               </View>
@@ -661,7 +661,7 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
               accessibilityLabel={`Show how to do ${exercise.name}`}
               style={({ pressed }) => [s.demoBtn, pressed && { opacity: 0.8 }]}
             >
-              <MaterialCommunityIcons name="play-circle" size={22} color={C.accent} />
+              <MaterialCommunityIcons name="play-circle" size={22} color={C.link} />
               <Text style={s.demoBtnText}>Demo</Text>
             </Pressable>
           )}
@@ -841,7 +841,7 @@ function MenuItem({
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.bg },
   center: { alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24, backgroundColor: C.bg },
   permTitle: { color: C.text, fontSize: 20, fontWeight: '900' },
@@ -896,7 +896,7 @@ const s = StyleSheet.create({
   chipText: { color: C.text, fontSize: 12, fontWeight: '700' },
   actions: { flexDirection: 'row', gap: 8 },
   demoBtn: { alignItems: 'center', justifyContent: 'center', width: 52, height: 60, gap: 1 },
-  demoBtnText: { color: C.accent, fontSize: 11, fontWeight: '800' },
+  demoBtnText: { color: C.link, fontSize: 11, fontWeight: '800' },
   cueRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   cueText: { flex: 1, color: C.text, fontSize: 14, lineHeight: 20 },
   counterPill: { flexDirection: 'row', alignItems: 'baseline', gap: 3, marginTop: 4, backgroundColor: C.scrim, borderRadius: R.pill, borderWidth: 1.5, borderColor: C.glassLine, paddingHorizontal: 14, paddingVertical: 4, ...SHADOW.sm },
@@ -929,4 +929,4 @@ const s = StyleSheet.create({
   menuIcon: { width: 44, height: 44, borderRadius: R.md, backgroundColor: C.accentSoft, alignItems: 'center', justifyContent: 'center' },
   menuLabel: { color: C.text, fontSize: 16, fontWeight: '800' },
   menuHint: { color: C.muted, fontSize: 12, marginTop: 1 },
-});
+}));

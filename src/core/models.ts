@@ -11,6 +11,10 @@ export type WorkoutSettings = {
   gestures: boolean;
   /** Start the countdown automatically once you're in position and still. */
   autoStart: boolean;
+  /** Colour theme; 'system' follows the phone. */
+  theme?: 'system' | 'light' | 'dark';
+  /** Less animation; 'system' follows the phone's accessibility setting. */
+  reduceMotion?: 'system' | 'on' | 'off';
   /** Optional per-exercise overrides of the global targets. */
   perExercise?: Record<string, ExerciseTargets>;
 };

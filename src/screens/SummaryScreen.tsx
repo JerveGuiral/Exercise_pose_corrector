@@ -18,7 +18,7 @@ import { type SessionRecord, formatDuration } from '../core/models';
 import { TIPS } from '../core/tips';
 import { type RoutineRun, useNav } from '../navigation';
 import { type ReplayData, loadHistory, loadReplay } from '../services/storage';
-import { C, SHADOW, scoreColor, tabular } from '../theme';
+import { C, SHADOW, scoreColor, tabular, themed } from '../theme';
 import { Text } from '../components/Text';
 
 export function SummaryScreen({
@@ -146,7 +146,7 @@ export function SummaryScreen({
         {levelUps && levelUps.length > 0 && (
           <FadeSlideIn delay={45}>
             <View style={st.levelUp} accessibilityRole="alert">
-              <MaterialCommunityIcons name="arrow-up-bold-circle" size={26} color={C.accent} />
+              <MaterialCommunityIcons name="arrow-up-bold-circle" size={26} color={C.link} />
               <View style={{ flex: 1 }}>
                 <Text style={st.pbTitle}>Level up!</Text>
                 <Text style={st.pbSub}>
@@ -309,7 +309,7 @@ export function SummaryScreen({
                     </View>
                     {TIPS[id] && <Text style={st.muted}>{TIPS[id]}</Text>}
                     <View style={st.whyRow}>
-                      <MaterialCommunityIcons name="help-circle-outline" size={16} color={C.accent} />
+                      <MaterialCommunityIcons name="help-circle-outline" size={16} color={C.link} />
                       <Text style={st.whyLink}>Why? See correct vs yours</Text>
                     </View>
                   </Card>
@@ -343,7 +343,7 @@ export function SummaryScreen({
             </View>
             <Text style={st.body}>{TIPS[why] ?? 'Slow the movement down and focus on control.'}</Text>
             <View style={st.whyCue}>
-              <MaterialCommunityIcons name="lightbulb-on-outline" size={18} color={C.accent} />
+              <MaterialCommunityIcons name="lightbulb-on-outline" size={18} color={C.link} />
               <Text style={[st.body, { flex: 1, fontWeight: '800' }]}>Next time: {WHY_CUE[why] ?? e.cues[0]}</Text>
             </View>
             <Button label="Got it" icon="check" onPress={() => setWhy(null)} />
@@ -399,7 +399,7 @@ function XpCard({ xp }: { xp: ReturnType<typeof xpGain> }) {
       <View style={st.xpHead}>
         <Text style={[st.xpGain, tabular]}>+{xp.gained} XP</Text>
         <View style={st.xpLvl}>
-          <MaterialCommunityIcons name="star-four-points" size={12} color={C.xpInk} />
+          <MaterialCommunityIcons name="star-four-points" size={12} color={C.xpOn} />
           <Text style={st.xpLvlText}>Lv {xp.after.level}</Text>
         </View>
       </View>
@@ -426,7 +426,7 @@ function Delta({ label, value, format }: { label: string; value: number; format?
   );
 }
 
-const st = StyleSheet.create({
+const st = themed(() => StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.bg },
   content: { paddingHorizontal: 16, paddingBottom: 32, gap: 14 },
   hero: { flexDirection: 'row', alignItems: 'center', gap: 12, ...SHADOW.md },
@@ -442,7 +442,7 @@ const st = StyleSheet.create({
   pbSub: { color: C.muted, fontSize: 13, marginTop: 1 },
   compare: { gap: 10 },
   whyRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
-  whyLink: { color: C.accent, fontSize: 13, fontWeight: '800' },
+  whyLink: { color: C.link, fontSize: 13, fontWeight: '800' },
   whyCompare: { flexDirection: 'row', gap: 10 },
   whyCue: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, backgroundColor: C.accentSoft, borderRadius: 14, padding: 12 },
   unscored: { flexDirection: 'row', alignItems: 'center', gap: 10 },
@@ -450,7 +450,7 @@ const st = StyleSheet.create({
   xpHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   xpGain: { color: C.xpInk, fontSize: 28, fontWeight: '900' },
   xpLvl: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: C.xp, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
-  xpLvlText: { color: C.xpInk, fontSize: 13, fontWeight: '900' },
+  xpLvlText: { color: C.xpOn, fontSize: 13, fontWeight: '900' },
   xpBar: { height: 12, borderRadius: 6, backgroundColor: C.panel, overflow: 'hidden' },
   xpFill: { height: '100%', borderRadius: 6, backgroundColor: C.xp },
   xpNote: { color: C.xpInk, fontSize: 13, fontWeight: '700' },
@@ -473,4 +473,4 @@ const st = StyleSheet.create({
   delta: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.panel2, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
   deltaValue: { fontSize: 18, fontWeight: '900' },
   deltaLabel: { color: C.muted, fontSize: 13, fontWeight: '700' },
-});
+}));

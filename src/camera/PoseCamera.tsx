@@ -17,7 +17,7 @@ import { Camera, useCameraDevice, useFrameOutput } from 'react-native-vision-cam
 import { useResizer } from 'react-native-vision-camera-resizer';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { C } from '../theme';
+import { C, themed } from '../theme';
 import { Text } from '../components/Text';
 
 // Download instructions: assets/models/README.md
@@ -205,13 +205,13 @@ function TrackingCamera({
 function Notice({ text, busy, style }: { text: string; busy?: boolean; style?: ViewStyle }) {
   return (
     <View style={[styles.notice, style]}>
-      {busy && <ActivityIndicator color={C.accent} size="large" />}
+      {busy && <ActivityIndicator color={C.link} size="large" />}
       <Text style={styles.noticeText}>{text}</Text>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   notice: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 16, backgroundColor: C.ink },
   noticeText: { color: C.onDark, textAlign: 'center', lineHeight: 21 },
-});
+}));

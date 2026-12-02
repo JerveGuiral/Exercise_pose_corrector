@@ -19,12 +19,12 @@ import {
   syncNow,
   useUser,
 } from '../services/cloud';
-import { C, R, S, SHADOW, T, scoreColor, tabular } from '../theme';
+import { C, R, S, SHADOW, T, scoreColor, tabular, themed } from '../theme';
 import { Text, TextInput } from '../components/Text';
 
 const daysLeft = (c: Challenge) => Math.max(0, Math.ceil((new Date(c.ends_at).getTime() - Date.now()) / 864e5));
 const isActive = (c: Challenge) => new Date(c.ends_at).getTime() > Date.now();
-const MEDALS = [C.gold, C.silver, C.bronze];
+const medal = (i: number) => [C.gold, C.silver, C.bronze][i];
 
 export function ChallengesScreen() {
   const nav = useNav();
@@ -56,7 +56,7 @@ export function ChallengesScreen() {
     <SafeAreaView style={s.screen} edges={['top', 'left', 'right', 'bottom']}>
       <Header title="Challenges" onBack={nav.back} />
       {user === undefined ? (
-        <ActivityIndicator color={C.accent} style={{ marginTop: 40 }} />
+        <ActivityIndicator color={C.link} style={{ marginTop: 40 }} />
       ) : !user ? (
         <View style={s.pad}>
           <EmptyState
@@ -71,7 +71,7 @@ export function ChallengesScreen() {
         <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={false} onRefresh={refresh} />}>
           <FadeSlideIn>
             <View style={s.rule}>
-              <MaterialCommunityIcons name="check-decagram" size={22} color={C.accent} />
+              <MaterialCommunityIcons name="check-decagram" size={22} color={C.link} />
               <Text style={s.ruleText}>
                 Only <Text style={{ fontWeight: '900' }}>clean reps</Text> (form score 85+) count. Good form beats fast, sloppy reps.
               </Text>
@@ -79,7 +79,7 @@ export function ChallengesScreen() {
           </FadeSlideIn>
 
           {list === null ? (
-            <ActivityIndicator color={C.accent} />
+            <ActivityIndicator color={C.link} />
           ) : (
             list.map((c, i) => (
               <FadeSlideIn key={c.id} delay={40 + i * 40}>
@@ -203,7 +203,7 @@ function ChallengeDetail({ challenge: c, onBack }: { challenge: Challenge; onBac
         {error ? (
           <Text style={s.error}>{error}</Text>
         ) : rows === null ? (
-          <ActivityIndicator color={C.accent} />
+          <ActivityIndicator color={C.link} />
         ) : (
           rows.map((r, i) => (
             <FadeSlideIn key={r.user_id} delay={i * 40}>
@@ -212,7 +212,7 @@ function ChallengeDetail({ challenge: c, onBack }: { challenge: Challenge; onBac
                 accessible
                 accessibilityLabel={`Rank ${i + 1}, ${r.is_me ? 'you' : r.display_name}, ${r.clean_reps} clean reps, ${r.sessions} sessions${r.avg_score != null ? `, average form ${r.avg_score}` : ''}`}
               >
-                <View style={[s.rank, i < 3 && r.clean_reps > 0 && { backgroundColor: MEDALS[i] }]}>
+                <View style={[s.rank, i < 3 && r.clean_reps > 0 && { backgroundColor: medal(i) }]}>
                   <Text style={[s.rankText, i < 3 && r.clean_reps > 0 && { color: C.accentInk }]}>{i + 1}</Text>
                 </View>
                 <Mascot size={36} mood={i === 0 && r.clean_reps > 0 ? 'proud' : 'happy'} theme={(r.avatar as AvatarStyle) ?? 'teal'} />
@@ -262,7 +262,7 @@ function ChallengeDetail({ challenge: c, onBack }: { challenge: Challenge; onBac
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.bg },
   pad: { flex: 1, padding: S.lg, justifyContent: 'center' },
   content: { paddingHorizontal: S.lg, paddingBottom: S.xxl, gap: S.md },
@@ -280,5 +280,5 @@ const s = StyleSheet.create({
   rank: { width: 30, height: 30, borderRadius: 15, backgroundColor: C.panel2, alignItems: 'center', justifyContent: 'center' },
   rankText: { color: C.text, fontWeight: '900' },
   name: { color: C.text, fontSize: 16, fontWeight: '800' },
-  reps: { color: C.accent, fontSize: 26, fontWeight: '900' },
-});
+  reps: { color: C.link, fontSize: 26, fontWeight: '900' },
+}));

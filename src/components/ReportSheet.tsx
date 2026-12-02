@@ -11,7 +11,7 @@ import type { ScanRecord } from '../core/postureScan';
 import { type ReportPeriod, buildReport, reportHtml } from '../core/report';
 import { useNav } from '../navigation';
 import { loadPlan, loadScans } from '../services/storage';
-import { C, R, S, tabular } from '../theme';
+import { C, R, S, tabular, themed } from '../theme';
 import { Mascot } from './Mascot';
 import { Text } from './Text';
 import { Button, Chip, Sheet } from './ui';
@@ -122,7 +122,7 @@ export function ReportSheet({ visible, onClose, history }: { visible: boolean; o
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   card: { backgroundColor: C.accent, borderRadius: R.xl, padding: S.lg, gap: S.md },
   head: { flexDirection: 'row', alignItems: 'center', gap: S.md },
   title: { color: C.accentInk, fontSize: 19, fontWeight: '900' },
@@ -136,5 +136,5 @@ const s = StyleSheet.create({
   work: { color: C.onDarkMuted, fontSize: 12, fontWeight: '700' },
   empty: { color: C.muted, fontSize: 12, textAlign: 'center' },
   error: { color: C.badInk, backgroundColor: C.badSoft, borderRadius: R.md, padding: 10, fontWeight: '700' },
-});
+}));
 

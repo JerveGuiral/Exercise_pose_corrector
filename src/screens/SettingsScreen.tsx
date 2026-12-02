@@ -12,7 +12,7 @@ import { loadHistory } from '../services/storage';
 
 const hourLabel = (h: number) => `${((h + 11) % 12) + 1} ${h < 12 ? 'am' : 'pm'}`;
 const timeLabel = (h: number, m: number) => `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
-import { C } from '../theme';
+import { C, themed } from '../theme';
 import { Text } from '../components/Text';
 
 export function SettingsScreen() {
@@ -141,6 +141,28 @@ export function SettingsScreen() {
           </View>
         </FadeSlideIn>
 
+        <FadeSlideIn delay={70}>
+          <View style={{ gap: 8 }}>
+            <Caption icon="palette-outline">Appearance & accessibility</Caption>
+            <Card style={[st.group, { gap: 10, paddingVertical: 12 }]}>
+              <Text style={st.label}>Theme</Text>
+              <View style={st.chipRow0}>
+                <Chip label="System" icon="cellphone" selected={(s.theme ?? 'system') === 'system'} onPress={() => set({ theme: 'system' })} accessibilityLabel="Theme: follow the phone" />
+                <Chip label="Light" icon="white-balance-sunny" selected={s.theme === 'light'} onPress={() => set({ theme: 'light' })} accessibilityLabel="Theme: light" />
+                <Chip label="Dark" icon="weather-night" selected={s.theme === 'dark'} onPress={() => set({ theme: 'dark' })} accessibilityLabel="Theme: dark" />
+              </View>
+              <View style={st.divider} />
+              <Text style={st.label}>Reduce motion</Text>
+              <Text style={st.hint}>Calms Pip's animations, confetti and slide-ins.</Text>
+              <View style={st.chipRow0}>
+                <Chip label="System" icon="cellphone" selected={(s.reduceMotion ?? 'system') === 'system'} onPress={() => set({ reduceMotion: 'system' })} accessibilityLabel="Reduce motion: follow the phone" />
+                <Chip label="On" icon="motion-pause-outline" selected={s.reduceMotion === 'on'} onPress={() => set({ reduceMotion: 'on' })} accessibilityLabel="Reduce motion: on" />
+                <Chip label="Off" icon="motion-play-outline" selected={s.reduceMotion === 'off'} onPress={() => set({ reduceMotion: 'off' })} accessibilityLabel="Reduce motion: off" />
+              </View>
+            </Card>
+          </View>
+        </FadeSlideIn>
+
         <FadeSlideIn delay={90}>
           <View style={{ gap: 8 }}>
             <Caption icon="account-voice">Coaching</Caption>
@@ -201,7 +223,7 @@ function StepRow(props: {
   return (
     <View style={st.item}>
       <View style={st.itemIcon}>
-        <MaterialCommunityIcons name={props.icon} size={18} color={C.accent} />
+        <MaterialCommunityIcons name={props.icon} size={18} color={C.link} />
       </View>
       <Text style={[st.label, { flex: 1 }]}>{props.label}</Text>
       <Stepper label={props.label} value={props.value} min={props.min} max={props.max} step={props.step} onChange={props.onChange} />
@@ -219,7 +241,7 @@ function Toggle(props: {
   return (
     <View style={st.item}>
       <View style={st.itemIcon}>
-        <MaterialCommunityIcons name={props.icon} size={18} color={C.accent} />
+        <MaterialCommunityIcons name={props.icon} size={18} color={C.link} />
       </View>
       <View style={{ flex: 1 }}>
         <Text style={st.label}>{props.label}</Text>
@@ -230,7 +252,7 @@ function Toggle(props: {
   );
 }
 
-const st = StyleSheet.create({
+const st = themed(() => StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.bg },
   top: { paddingHorizontal: 16, paddingVertical: 12 },
   title: { color: C.text, fontSize: 22, fontWeight: '900' },
@@ -245,5 +267,6 @@ const st = StyleSheet.create({
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingLeft: 44 },
   blocked: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.badSoft, borderRadius: 12, padding: 10 },
   blockedText: { flex: 1, color: C.badInk, fontSize: 13, fontWeight: '700' },
+  chipRow0: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   note: { color: C.muted, fontSize: 13, lineHeight: 19, paddingHorizontal: 4 },
-});
+}));

@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { type TabRoute, useNav } from '../navigation';
-import { C, SHADOW } from '../theme';
+import { C, SHADOW, themed } from '../theme';
 import { Text } from './Text';
 
 type TabItem = {
@@ -51,12 +51,12 @@ export function BottomNav({ active }: { active: TabRoute }) {
   );
 }
 
-const s = StyleSheet.create({
+const s = themed(() => StyleSheet.create({
   wrap: { backgroundColor: C.panel, borderTopWidth: 1, borderColor: C.line, ...SHADOW.md },
   bar: { flexDirection: 'row', paddingHorizontal: 4, paddingTop: 6, paddingBottom: 6 },
   tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3, minHeight: 48 },
   pill: { paddingHorizontal: 18, paddingVertical: 4, borderRadius: 999 },
   pillOn: { backgroundColor: C.accentSoft },
   label: { color: C.muted, fontSize: 12, fontWeight: '700' },
-  labelOn: { color: C.accent, fontWeight: '800' },
-});
+  labelOn: { color: C.link, fontWeight: '800' },
+}));
