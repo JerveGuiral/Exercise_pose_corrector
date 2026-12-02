@@ -9,7 +9,8 @@ import { Caption, Card, Chip, ConfirmModal, EmptyState, SessionRow, TrendChart }
 import { EXERCISES } from '../core/exercises';
 import type { SessionRecord } from '../core/models';
 import { useNav } from '../navigation';
-import { clearHistory, loadHistory } from '../services/storage';
+import type { ScanRecord } from '../core/postureScan';
+import { clearHistory, loadHistory, loadScans } from '../services/storage';
 import { C, R, S, SHADOW, scoreColor, tabular } from '../theme';
 import { Text } from '../components/Text';
 
@@ -32,9 +33,11 @@ export function HistoryScreen() {
   const [filter, setFilter] = useState<string | null>(null);
   const [chartW, setChartW] = useState(0);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [scans, setScans] = useState<ScanRecord[]>([]);
 
   useEffect(() => {
     loadHistory().then(setAll);
+    loadScans().then(setScans);
   }, [nav.route]);
 
   const today = startOfDay(new Date());
@@ -125,6 +128,24 @@ export function HistoryScreen() {
           )}
         </View>
       </Card>
+
+      {scans.length > 0 && (
+        <Pressable onPress={() => nav.push({ name: 'scan' })} accessibilityRole="button" accessibilityLabel={`Posture score ${scans[0].score}. Tap to scan again`}>
+          <Card>
+            <View style={s.rowBetween}>
+              <Caption icon="human-handsup">Posture score</Caption>
+              <Text style={[s.scanNow, { color: scoreColor(scans[0].score) }]}>{scans[0].score}</Text>
+            </View>
+            <View style={{ height: 120, marginTop: 8, justifyContent: 'center' }}>
+              {scans.length < 2 ? (
+                <Text style={s.muted}>Scan again in a week to see your trend. Tap to scan now.</Text>
+              ) : (
+                <TrendChart scores={[...scans].reverse().map((x) => x.score)} width={chartW} height={120} />
+              )}
+            </View>
+          </Card>
+        </Pressable>
+      )}
     </View>
   );
 
@@ -202,6 +223,7 @@ const s = StyleSheet.create({
   trashBtn: { width: 44, height: 44, borderRadius: R.md, backgroundColor: C.badSoft, alignItems: 'center', justifyContent: 'center', ...SHADOW.sm },
   emptyWrap: { flex: 1, paddingHorizontal: S.lg, justifyContent: 'center' },
   muted: { color: C.muted, textAlign: 'center', lineHeight: 20 },
+  scanNow: { fontSize: 24, fontWeight: '900' },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   weekNote: { color: C.muted, fontSize: 13, fontWeight: '700' },
   week: { flexDirection: 'row', justifyContent: 'space-between' },

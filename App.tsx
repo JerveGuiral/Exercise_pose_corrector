@@ -21,6 +21,7 @@ import { BmiScreen } from './src/screens/BmiScreen';
 import { ChallengesScreen } from './src/screens/ChallengesScreen';
 import { FocusScreen } from './src/screens/FocusScreen';
 import { PlanScreen } from './src/screens/PlanScreen';
+import { ScanScreen } from './src/screens/ScanScreen';
 import { HistoryScreen } from './src/screens/HistoryScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { OnboardingScreen } from './src/screens/OnboardingScreen';
@@ -146,6 +147,8 @@ function Router() {
       return <PlanScreen />;
     case 'focus':
       return <FocusScreen />;
+    case 'scan':
+      return <ScanScreen />;
     case 'account':
       return <AccountScreen />;
     case 'challenges':

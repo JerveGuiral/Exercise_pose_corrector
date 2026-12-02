@@ -160,3 +160,18 @@ grant execute on function public.create_challenge(text) to authenticated;
 grant execute on function public.join_challenge(text) to authenticated;
 grant execute on function public.challenge_leaderboard(uuid) to authenticated;
 grant execute on function public.is_member(uuid) to authenticated;
+
+-- ---------------------------------------------------------------- posture scans (scores and angles only, no keypoints)
+create table if not exists public.scans (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  id text not null,
+  date timestamptz not null,
+  score int not null,
+  metrics jsonb not null default '[]',
+  primary key (user_id, id)
+);
+alter table public.scans enable row level security;
+
+drop policy if exists "own scans" on public.scans;
+create policy "own scans" on public.scans
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);

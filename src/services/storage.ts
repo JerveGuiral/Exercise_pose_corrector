@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DEFAULT_PROFILE, DEFAULT_SETTINGS, type SessionRecord, type UserProfile, type WorkoutSettings } from '../core/models';
 import type { RepClip } from '../core/engine';
 import type { PlanState } from '../core/plans';
+import type { ScanRecord } from '../core/postureScan';
 import { DEFAULT_REMINDERS, type ReminderPrefs } from '../core/reminderPlan';
 
 const SETTINGS_KEY = 'pc_settings';
@@ -139,4 +140,31 @@ export async function loadReplay(sessionId: string): Promise<ReplayData | null> 
 /** Overwrites local history (used after merging with the cloud). */
 export async function replaceHistory(list: SessionRecord[]): Promise<void> {
   await AsyncStorage.setItem(HISTORY_KEY, JSON.stringify(list.slice(0, MAX_HISTORY)));
+}
+
+// ---------------------------------------------------------------- posture scans
+
+const SCANS_KEY = 'pc_scans';
+const MAX_SCANS = 50;
+
+/** Saved posture scans, newest first. */
+export async function loadScans(): Promise<ScanRecord[]> {
+  try {
+    const raw = await AsyncStorage.getItem(SCANS_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function addScan(s: ScanRecord): Promise<ScanRecord[]> {
+  const list = [s, ...(await loadScans())].slice(0, MAX_SCANS);
+  await AsyncStorage.setItem(SCANS_KEY, JSON.stringify(list));
+  return list;
+}
+
+/** Overwrites local scans (used after merging with the cloud). */
+export async function replaceScans(list: ScanRecord[]): Promise<void> {
+  await AsyncStorage.setItem(SCANS_KEY, JSON.stringify(list.slice(0, MAX_SCANS)));
 }

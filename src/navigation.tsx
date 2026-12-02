@@ -28,6 +28,7 @@ export type Route =
   | { name: 'summary'; record: SessionRecord; fromHistory?: boolean; newBadges?: string[]; run?: RoutineRun; levelUps?: string[] }
   | { name: 'plan' }
   | { name: 'focus' }
+  | { name: 'scan' }
   | { name: 'account' }
   | { name: 'challenges' }
   | { name: 'history' }

@@ -14,12 +14,18 @@ import { ROUTINES, type Routine } from '../core/routines';
 import { EXERCISES, type Exercise, type ExerciseKind, exerciseById, kindLabel } from '../core/exercises';
 import { type SessionRecord, type WorkoutSettings, displayName, resolveSettings, withExerciseTargets } from '../core/models';
 import { useNav } from '../navigation';
-import { loadHistory, loadPlan } from '../services/storage';
+import { loadHistory, loadPlan, loadScans } from '../services/storage';
+import type { ScanRecord } from '../core/postureScan';
 import { levelFor, nextAccessory, pipSays, totalXp } from '../core/xp';
 import { C, CATEGORY, type Category, R, S, SHADOW, T, categoryOf, scoreColor, tabular, tintFor } from '../theme';
 import { Text } from '../components/Text';
 
 const WEEK_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+
+function daysAgo(iso: string): string {
+  const d = Math.floor((Date.now() - new Date(iso).getTime()) / 864e5);
+  return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`;
+}
 
 function greeting(now = new Date()): string {
   const h = now.getHours();
@@ -56,9 +62,11 @@ export function HomeScreen() {
   const [filter, setFilter] = useState<Filter>('all');
 
   const [plan, setPlan] = useState<PlanState | null>(null);
+  const [lastScan, setLastScan] = useState<ScanRecord | null>(null);
   const refresh = useCallback(() => {
     loadHistory().then(setHistory);
     loadPlan().then(setPlan);
+    loadScans().then((l) => setLastScan(l[0] ?? null));
   }, []);
   useEffect(refresh, [refresh, nav.route]);
 
@@ -83,6 +91,8 @@ export function HomeScreen() {
   const stats = useMemo(() => badgeStats(history), [history]);
   const earnedCount = BADGES.filter((b) => isEarned(b, stats)).length;
   const todayIdx = (new Date().getDay() + 6) % 7;
+  // A weekly re-scan keeps the posture score meaningful.
+  const scanDue = !lastScan || Date.now() - new Date(lastScan.date).getTime() > 7 * 864e5;
   const lvl = useMemo(() => levelFor(totalXp(history)), [history]);
   const unlock = nextAccessory(lvl.level);
   const talk = pipSays({
@@ -204,6 +214,28 @@ export function HomeScreen() {
               <Text style={s.focusSub}>Focus timer with 2-minute posture breaks</Text>
             </View>
             <MaterialCommunityIcons name="chevron-right" size={22} color={C.muted} />
+          </Pressable>
+        </FadeSlideIn>
+
+        <FadeSlideIn delay={40}>
+          <Pressable
+            onPress={() => nav.push({ name: 'scan' })}
+            accessibilityRole="button"
+            accessibilityLabel={lastScan ? `Posture scan. Last score ${lastScan.score}` : 'Posture scan. Get your posture score in 20 seconds'}
+            style={({ pressed }) => [s.focusRow, pressed && { opacity: 0.85 }]}
+          >
+            <View style={[s.focusIcon, { backgroundColor: C.mint }]}>
+              <MaterialCommunityIcons name="human-handsup" size={22} color={C.mintInk} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={s.focusTitle}>{scanDue ? 'Time for your posture scan' : 'Posture Scan'}</Text>
+              <Text style={s.focusSub}>{lastScan ? `Last score ${lastScan.score} · ${daysAgo(lastScan.date)}` : 'Your posture score in 20 seconds'}</Text>
+            </View>
+            {lastScan ? (
+              <Text style={[s.scanScore, tabular, { color: scoreColor(lastScan.score) }]}>{lastScan.score}</Text>
+            ) : (
+              <MaterialCommunityIcons name="chevron-right" size={22} color={C.muted} />
+            )}
           </Pressable>
         </FadeSlideIn>
 
@@ -455,6 +487,7 @@ const s = StyleSheet.create({
   nextReason: { color: 'rgba(255,255,255,0.92)', fontSize: 15, lineHeight: 21 },
   nextBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: C.panel, borderRadius: R.lg, minHeight: 52 },
   nextBtnText: { color: C.accent, fontSize: 17, fontWeight: '900' },
+  scanScore: { fontSize: 22, fontWeight: '900' },
   focusRow: { flexDirection: 'row', alignItems: 'center', gap: S.md, backgroundColor: C.panel, borderRadius: R.xl, borderWidth: 1, borderColor: C.line, padding: S.md, minHeight: 64, ...SHADOW.sm },
   focusIcon: { width: 44, height: 44, borderRadius: R.md, backgroundColor: C.accentSoft, alignItems: 'center', justifyContent: 'center' },
   focusTitle: { color: C.text, fontSize: 15, fontWeight: '800' },

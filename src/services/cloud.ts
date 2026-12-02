@@ -15,7 +15,8 @@ import type { SessionRecord, UserProfile, WorkoutSettings } from '../core/models
 import type { PlanState } from '../core/plans';
 import type { ReminderPrefs } from '../core/reminderPlan';
 import { type SessionRow, fromRow, planSync, toRow } from '../core/sync';
-import { loadHistory, loadPlan, replaceHistory } from './storage';
+import type { ScanRecord } from '../core/postureScan';
+import { loadHistory, loadPlan, loadScans, replaceHistory, replaceScans } from './storage';
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: { storage: AsyncStorage, autoRefreshToken: true, persistSession: true, detectSessionInUrl: false },
@@ -106,6 +107,25 @@ export async function syncNow(local: LocalData): Promise<SyncResult> {
     if (error) throw new Error(friendly(error.message));
   }
   if (plan.downloaded) await replaceHistory(plan.merged);
+
+  // Posture scans: scores and angles only (the body keypoints stay on the phone).
+  // Best-effort: skipped quietly if the scans table hasn't been created yet.
+  try {
+    const localScans = await loadScans();
+    const { data: remoteScans, error: scErr } = await supabase.from('scans').select('id, date, score, metrics').eq('user_id', user.id);
+    if (!scErr) {
+      const remoteIds = new Set((remoteScans ?? []).map((r: { id: string }) => r.id));
+      const up = localScans.filter((x) => !remoteIds.has(x.id));
+      if (up.length) await supabase.from('scans').upsert(up.map((x) => ({ user_id: user.id, id: x.id, date: x.date, score: x.score, metrics: x.metrics })));
+      const localIds = new Set(localScans.map((x) => x.id));
+      const down: ScanRecord[] = (remoteScans ?? [])
+        .filter((r: { id: string }) => !localIds.has(r.id))
+        .map((r: { id: string; date: string; score: number; metrics: ScanRecord['metrics'] }) => ({ id: r.id, date: r.date, score: r.score, metrics: r.metrics, front: null, side: null }));
+      if (down.length) await replaceScans([...localScans, ...down].sort((a, b) => b.date.localeCompare(a.date)));
+    }
+  } catch {
+    // keep the rest of the sync working
+  }
 
   let restored: Restored | undefined;
   const { data: backup } = await supabase.from('backups').select('*').eq('user_id', user.id).maybeSingle();
