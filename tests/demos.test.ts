@@ -35,7 +35,11 @@ describe('exercise demos', () => {
   it('demo poses pass the app’s own form checks', () => {
     // Chin tuck and posture deliberately start from the fault to show the correction, so only
     // their end pose must be clean (frame 19 = first key pose's pause + one transition).
-    const checks: Record<string, number[]> = { squat: [0, 19], pushup: [0, 19], press: [0, 19], jack: [0, 19], plank: [0, 19], yraise: [0, 19], chintuck: [19], posture: [19] };
+    const checks: Record<string, number[]> = {
+      squat: [0, 19], pushup: [0, 19], press: [0, 19], jack: [0, 19], plank: [0, 19], yraise: [0, 19], chintuck: [19], posture: [19],
+      kneepushup: [0, 19], sumosquat: [0, 19], bridge: [0, 19], dip: [0, 19], sidelunge: [0, 19, 38, 57], wallsit: [0, 29],
+      highknees: [0, 19], climber: [0, 19], sideplank: [0, 29], neckstretch: [19], shrug: [0, 19], sidebend: [0, 19],
+    };
     for (const [id, idx] of Object.entries(checks)) {
       const e = exerciseById(id);
       const frames = demoClip(id)!.frames;
@@ -48,10 +52,11 @@ describe('exercise demos', () => {
   });
 
   it('rep demos reach the exercise’s full range', () => {
-    for (const id of ['squat', 'pushup', 'press', 'yraise']) {
+    for (const id of EXERCISES.filter((x) => x.kind === 'reps').map((x) => x.id)) {
       const e = exerciseById(id);
       const frames = demoClip(id)!.frames;
-      const metrics = frames.map((f) => e.read(toPts(f.pts), {}).metric);
+      const ctx = {};
+      const metrics = frames.map((f) => e.read(toPts(f.pts), ctx).metric);
       assert.ok(metrics.some((m) => e.isActive!(m)), `${id} never reaches full depth`);
       assert.ok(metrics.some((m) => e.isRest!(m)), `${id} never returns to start`);
     }

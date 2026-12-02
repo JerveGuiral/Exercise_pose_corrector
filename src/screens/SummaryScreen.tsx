@@ -13,7 +13,8 @@ import { Button, Caption, Card, FadeSlideIn, Header, ProgressRing, RepBars, Shee
 import { exerciseById } from '../core/exercises';
 import { BADGES, computeStreak } from '../core/habits';
 import { describeStep, estimateMinutes, fixRoutineFor } from '../core/routines';
-import { ACCESSORIES, accessoryFor, xpGain } from '../core/xp';
+import { GIFTS } from '../core/rewards';
+import { xpGain } from '../core/xp';
 import { type SessionRecord, formatDuration } from '../core/models';
 import { TIPS } from '../core/tips';
 import { type RoutineRun, useNav } from '../navigation';
@@ -84,7 +85,8 @@ export function SummaryScreen({
   };
   const showWorst = replay?.worst && replay.best && replay.worst.score < replay.best.score;
   const levelUp = !!xp && xp.after.level > xp.before.level;
-  const newOutfit = levelUp && accessoryFor(xp!.after.level) !== accessoryFor(xp!.before.level) ? ACCESSORIES.find((a) => a.id === accessoryFor(xp!.after.level)) : null;
+  // A gift box waits on Today for any level crossed in this session.
+  const newGift = levelUp ? GIFTS.find((g) => g.trigger.kind === 'level' && g.trigger.n > xp!.before.level && g.trigger.n <= xp!.after.level) : undefined;
   const celebrate = !fromHistory && (isBest || unlocked.length > 0 || levelUp || (s ?? 0) >= 85);
   useEffect(() => {
     if (celebrate) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -120,10 +122,10 @@ export function SummaryScreen({
         {levelUp && (
           <FadeSlideIn delay={35}>
             <View style={st.levelCard} accessibilityRole="alert">
-              <Mascot size={84} mood="cheer" theme={nav.profile.avatar} accessory={accessoryFor(xp!.after.level)} />
+              <Mascot size={84} mood="cheer" theme={nav.profile.avatar} />
               <View style={{ flex: 1 }}>
                 <Text style={st.levelTitle}>Pip reached level {xp!.after.level}!</Text>
-                <Text style={st.levelSub}>{newOutfit ? `New outfit unlocked: ${newOutfit.name} ✨` : 'You two are getting stronger together 💪'}</Text>
+                <Text style={st.levelSub}>{newGift ? '🎁 You earned a gift! Open it on the Today screen.' : 'You two are getting stronger together 💪'}</Text>
               </View>
             </View>
           </FadeSlideIn>
@@ -375,6 +377,11 @@ const WHY_CUE: Record<string, string> = {
   tilt: 'Relax both shoulders down evenly.',
   headtilt: 'Keep your eyes level.',
   down: 'Glide back, don’t nod down.',
+  feet: 'Heels close to your hips.',
+  trail: 'Other leg stays straight.',
+  high: 'Thighs toward parallel.',
+  reach: 'Ear toward shoulder, slowly.',
+  shrug: 'Shoulders down, away from your ears.',
 };
 
 function ScoreRing({ score }: { score: number | null }) {

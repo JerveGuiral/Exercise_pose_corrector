@@ -133,26 +133,27 @@ export const PALETTES = { light: LIGHT, dark: DARK };
  * (solid = icon badge, bg = soft tint, ink = readable text on the tint, AA contrast).
  */
 export type Category = 'strength' | 'cardio' | 'core' | 'posture';
-type CategoryStyle = { label: string; solid: string; bg: string; ink: string; icon: string };
+/** grad = the two stops of the tile gradient (white text and icons sit on it, AA at 18px bold). */
+type CategoryStyle = { label: string; solid: string; bg: string; ink: string; icon: string; grad: [string, string]; glow: string };
 
 const CATEGORY_LIGHT: Record<Category, CategoryStyle> = {
-  strength: { label: 'Strength', solid: '#6044EA', bg: '#EEE9FF', ink: '#4B32C9', icon: 'arm-flex' },
-  cardio: { label: 'Cardio', solid: '#E5484D', bg: '#FFE8E9', ink: '#A51D24', icon: 'heart-pulse' },
-  core: { label: 'Core', solid: '#D97706', bg: '#FFF1D6', ink: '#7A4600', icon: 'shield-half-full' },
-  posture: { label: 'Posture', solid: '#0E9F8A', bg: '#DBF6F0', ink: '#0A6457', icon: 'human-handsup' },
+  strength: { label: 'Strength', solid: '#6044EA', bg: '#EEE9FF', ink: '#4B32C9', icon: 'arm-flex', grad: ['#7C5CFF', '#5634E0'], glow: '#C9BBFF' },
+  cardio: { label: 'Cardio', solid: '#E5484D', bg: '#FFE8E9', ink: '#A51D24', icon: 'heart-pulse', grad: ['#EE4A62', '#B8243F'], glow: '#FFC2C8' },
+  core: { label: 'Core', solid: '#D97706', bg: '#FFF1D6', ink: '#7A4600', icon: 'shield-half-full', grad: ['#D07000', '#9E4A00'], glow: '#FFE0A3' },
+  posture: { label: 'Posture', solid: '#0E9F8A', bg: '#DBF6F0', ink: '#0A6457', icon: 'human-handsup', grad: ['#0E9A82', '#08665A'], glow: '#B5F2E5' },
 };
 const CATEGORY_DARK: Record<Category, CategoryStyle> = {
-  strength: { label: 'Strength', solid: '#6F57F2', bg: '#2B2550', ink: '#C9BBFF', icon: 'arm-flex' },
-  cardio: { label: 'Cardio', solid: '#E5484D', bg: '#3D1A1F', ink: '#FCA5A5', icon: 'heart-pulse' },
-  core: { label: 'Core', solid: '#C26A06', bg: '#3A2A10', ink: '#FCD34D', icon: 'shield-half-full' },
-  posture: { label: 'Posture', solid: '#0E8C7A', bg: '#123A33', ink: '#5EEAD4', icon: 'human-handsup' },
+  strength: { label: 'Strength', solid: '#6F57F2', bg: '#2B2550', ink: '#C9BBFF', icon: 'arm-flex', grad: ['#7A60F5', '#4527B8'], glow: '#9B87FF' },
+  cardio: { label: 'Cardio', solid: '#E5484D', bg: '#3D1A1F', ink: '#FCA5A5', icon: 'heart-pulse', grad: ['#E8505E', '#A8203A'], glow: '#FF8A95' },
+  core: { label: 'Core', solid: '#C26A06', bg: '#3A2A10', ink: '#FCD34D', icon: 'shield-half-full', grad: ['#C26A06', '#8A4200'], glow: '#FFC861' },
+  posture: { label: 'Posture', solid: '#0E8C7A', bg: '#123A33', ink: '#5EEAD4', icon: 'human-handsup', grad: ['#0E9A82', '#075A50'], glow: '#5EEAD4' },
 };
 
 export const CATEGORY: Record<Category, CategoryStyle> = {
-  strength: { ...CATEGORY_LIGHT.strength },
-  cardio: { ...CATEGORY_LIGHT.cardio },
-  core: { ...CATEGORY_LIGHT.core },
-  posture: { ...CATEGORY_LIGHT.posture },
+  strength: { ...CATEGORY_LIGHT.strength, grad: [...CATEGORY_LIGHT.strength.grad] },
+  cardio: { ...CATEGORY_LIGHT.cardio, grad: [...CATEGORY_LIGHT.cardio.grad] },
+  core: { ...CATEGORY_LIGHT.core, grad: [...CATEGORY_LIGHT.core.grad] },
+  posture: { ...CATEGORY_LIGHT.posture, grad: [...CATEGORY_LIGHT.posture.grad] },
 };
 
 // ---------------------------------------------------------------- theme switching
@@ -216,6 +217,18 @@ export const EXERCISE_CATEGORY: Record<string, Category> = {
   posture: 'posture',
   chintuck: 'posture',
   yraise: 'posture',
+  sumosquat: 'strength',
+  kneepushup: 'strength',
+  sidelunge: 'strength',
+  dip: 'strength',
+  wallsit: 'strength',
+  highknees: 'cardio',
+  climber: 'cardio',
+  sideplank: 'core',
+  bridge: 'core',
+  neckstretch: 'posture',
+  shrug: 'posture',
+  sidebend: 'posture',
 };
 
 export const categoryOf = (exerciseId: string): Category => EXERCISE_CATEGORY[exerciseId] ?? 'strength';

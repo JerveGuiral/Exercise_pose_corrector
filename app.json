@@ -2,13 +2,14 @@
   "expo": {
     "name": "Pip Coach",
     "slug": "posture-corrector",
+    "scheme": "pipcoach",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "backgroundColor": "#F6F4FF",
     "icon": "./assets/icon.png",
     "ios": {
-      "bundleIdentifier": "com.example.posturecorrector",
+      "bundleIdentifier": "com.jerveguiral.pipcoach",
       "supportsTablet": false,
       "icon": "./assets/icon.png",
       "infoPlist": {
@@ -18,7 +19,7 @@
       }
     },
     "android": {
-      "package": "com.example.posturecorrector",
+      "package": "com.jerveguiral.pipcoach",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundImage": "./assets/adaptive-background.png",
@@ -28,7 +29,8 @@
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.POST_NOTIFICATIONS"
-      ]
+      ],
+      "versionCode": 1
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -67,7 +69,8 @@
             "com.google.android.as"
           ]
         }
-      ]
+      ],
+      "./plugins/withReleaseSigning"
     ]
   }
 }

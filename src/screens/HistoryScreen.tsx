@@ -3,7 +3,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, SectionList, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { BottomNav } from '../components/BottomNav';
 import { ReportSheet } from '../components/ReportSheet';
 import { Mascot } from '../components/Mascot';
 import { Caption, Card, Chip, ConfirmModal, EmptyState, SessionRow, TrendChart } from '../components/ui';
@@ -220,7 +219,6 @@ export function HistoryScreen() {
 
       <ReportSheet visible={reportOpen} onClose={() => setReportOpen(false)} history={all ?? []} />
 
-      <BottomNav active="history" />
     </SafeAreaView>
   );
 }

@@ -26,7 +26,6 @@ import { stepSettings } from '../core/routines';
 import { type RoutineRun, useNav } from '../navigation';
 import { Coach } from '../services/coach';
 import { uploadSession } from '../services/cloud';
-import { updatePip } from '../services/pip';
 import { refreshStreakSaver } from '../services/reminders';
 import { addSession, loadPlan, savePlan, saveReplay } from '../services/storage';
 import { C, R, SHADOW, scoreColor, tabular, themed } from '../theme';
@@ -227,7 +226,6 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
     engine.pause();
     const record = engine.toRecord();
     const { before, after } = await addSession(record);
-    updatePip(after);
     refreshStreakSaver(nav.reminders, after).catch(() => {});
     uploadSession(record).catch(() => {});
     saveReplay(record.id, { best: engine.bestClip, worst: engine.worstClip, mirrored: facing === 'front' }).catch(() => {});

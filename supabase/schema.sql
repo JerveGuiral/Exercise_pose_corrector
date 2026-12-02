@@ -156,6 +156,11 @@ begin
 end;
 $$;
 
+-- Signed-in users only (functions are executable by PUBLIC/anon by default).
+revoke execute on function public.create_challenge(text) from public, anon;
+revoke execute on function public.join_challenge(text) from public, anon;
+revoke execute on function public.challenge_leaderboard(uuid) from public, anon;
+revoke execute on function public.is_member(uuid) from public, anon;
 grant execute on function public.create_challenge(text) to authenticated;
 grant execute on function public.join_challenge(text) to authenticated;
 grant execute on function public.challenge_leaderboard(uuid) to authenticated;

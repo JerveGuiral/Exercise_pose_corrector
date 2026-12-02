@@ -4,3 +4,7 @@ ios/
 android/
 dist/
 *.log
+
+# Signing keys and local credentials (never commit)
+*.keystore
+*.jks

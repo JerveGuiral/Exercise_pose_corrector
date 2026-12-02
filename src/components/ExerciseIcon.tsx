@@ -117,6 +117,130 @@ export function ExerciseIcon({ id, size = 24, color = '#6044EA' }: { id: string;
             <Path d="M9 12 Q7 8 9 4 M39 12 Q41 8 39 4" {...cue} />
           </G>
         );
+      case 'sumosquat':
+        return (
+          <G>
+            {head(24, 10)}
+            <Path d="M24 15 L24 27" {...body} />
+            <Path d="M24 27 L13 31 L11 41 M24 27 L35 31 L37 41" {...body} />
+            <Path d="M24 18 L18 23 L23 24 M24 18 L30 23 L25 24" {...body} />
+            <Path d="M5 22 L5 32 M3 29 L5 32 L7 29 M43 22 L43 32 M41 29 L43 32 L45 29" {...cue} />
+            {ground(44)}
+          </G>
+        );
+      case 'sidelunge':
+        return (
+          <G>
+            {head(25, 9)}
+            <Path d="M25 14 L23 27" {...body} />
+            <Path d="M23 27 L13 32 L12 42 M23 27 L39 41" {...body} />
+            <Path d="M24 18 L18 23 L24 24" {...body} />
+            <Path d="M10 16 L4 16 M7 13 L4 16 L7 19" {...cue} />
+            {ground(44)}
+          </G>
+        );
+      case 'kneepushup':
+        return (
+          <G>
+            {head(37, 15)}
+            <Path d="M33 20 L14 33 L6 27" {...body} />
+            <Path d="M31 22 L29 28 L33 34" {...body} />
+            <Path d="M41 22 L41 28 M38 25 L41 28 L44 25" {...cue} />
+            {ground(36, 4, 44)}
+          </G>
+        );
+      case 'bridge':
+        return (
+          <G>
+            {head(8, 33)}
+            <Path d="M13 36 L25 25 L34 22 L37 36" {...body} />
+            <Path d="M15 37 L23 37" {...body} />
+            <Path d="M25 18 L25 9 M22 12 L25 9 L28 12" {...cue} />
+            {ground(40, 3, 45)}
+          </G>
+        );
+      case 'dip':
+        return (
+          <G>
+            <Path d="M7 27 L19 27 M9 27 L9 42 M18 27 L18 42" stroke={color} strokeWidth={3} strokeLinecap="round" opacity={0.5} fill="none" />
+            {head(24, 10)}
+            <Path d="M24 15 L23 29 L35 29 L37 41" {...body} />
+            <Path d="M24 18 L16 21 L17 26" {...body} />
+            <Path d="M30 12 L30 20 M27 17 L30 20 L33 17" {...cue} />
+            {ground(43)}
+          </G>
+        );
+      case 'wallsit':
+        return (
+          <G>
+            <Line x1={9} y1={5} x2={9} y2={43} stroke={color} strokeWidth={3.4} strokeLinecap="round" opacity={0.45} />
+            {head(17, 10)}
+            <Path d="M15 15 L15 28 L30 28 L30 41" {...body} />
+            <Path d="M15 18 L24 23" {...body} />
+            <Path d="M38 14 Q44 20 38 26" {...cue} />
+            {ground(43)}
+          </G>
+        );
+      case 'highknees':
+        return (
+          <G>
+            {head(22, 8)}
+            <Path d="M22 13 L22 27 L20 42" {...body} />
+            <Path d="M22 27 L32 27 L31 37" {...body} />
+            <Path d="M22 17 L15 24 M22 17 L29 11" {...body} />
+            <Path d="M38 30 L44 30 M39 24 L44 22 M39 36 L44 38" {...cue} />
+          </G>
+        );
+      case 'climber':
+        return (
+          <G>
+            {head(38, 14)}
+            <Path d="M34 19 L19 26 L5 33" {...body} />
+            <Path d="M19 26 L27 31 L22 35" {...body} />
+            <Path d="M33 20 L33 35" {...body} />
+            <Path d="M10 17 L18 13 M12 21 L20 18" {...cue} />
+            {ground(38, 3, 45)}
+          </G>
+        );
+      case 'sideplank':
+        return (
+          <G>
+            {head(37, 16)}
+            <Path d="M33 21 L7 37" {...body} />
+            <Path d="M32 23 L32 37 L40 37" {...body} />
+            <Path d="M30 22 L34 7" {...body} />
+            <Path d="M15 22 Q19 17 24 18" {...cue} />
+            {ground(40, 3, 45)}
+          </G>
+        );
+      case 'neckstretch':
+        return (
+          <G>
+            <Circle cx={18} cy={16} r={7.5} fill={color} />
+            <Path d="M22 22 L24 31 M10 35 Q24 29 38 35" {...body} />
+            <Path d="M31 7 Q39 12 35 21 M32 18 L35 21 L38 18" {...cue} />
+          </G>
+        );
+      case 'shrug':
+        return (
+          <G>
+            {head(24, 12)}
+            <Path d="M24 18 L24 38" {...body} />
+            <Path d="M12 23 Q24 17 36 23 M12 23 L11 37 M36 23 L37 37" {...body} />
+            <Path d="M7 18 L7 9 M5 12 L7 9 L9 12 M41 18 L41 9 M39 12 L41 9 L43 12" {...cue} />
+          </G>
+        );
+      case 'sidebend':
+        return (
+          <G>
+            {head(18, 9)}
+            <Path d="M24 36 Q25 25 20 15" {...body} />
+            <Path d="M24 36 L20 44 M24 36 L29 44" {...body} />
+            <Path d="M21 18 Q32 12 24 4" {...body} />
+            <Path d="M22 21 L29 30" {...body} />
+            <Path d="M38 26 Q42 18 36 12 M35 16 L36 12 L40 13" {...cue} />
+          </G>
+        );
       default:
         return head(24, 24, 8);
     }

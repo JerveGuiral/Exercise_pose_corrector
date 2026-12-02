@@ -8,14 +8,14 @@ import {
   useFonts,
 } from '@expo-google-fonts/nunito';
 import { StatusBar } from 'expo-status-bar';
-import React, { useCallback, useEffect, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, View, useColorScheme } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, ActivityIndicator, Alert, Animated, Easing, Linking, View, useColorScheme } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { DEFAULT_PROFILE, DEFAULT_SETTINGS, type UserProfile, type WorkoutSettings } from './src/core/models';
 import { DEFAULT_REMINDERS, type ReminderPrefs } from './src/core/reminderPlan';
 import { ROUTINES } from './src/core/routines';
-import { NavProvider, type Route, useNav } from './src/navigation';
+import { NavProvider, type Route, type TabRoute, useNav } from './src/navigation';
 import { AccountScreen } from './src/screens/AccountScreen';
 import { BmiScreen } from './src/screens/BmiScreen';
 import { ChallengesScreen } from './src/screens/ChallengesScreen';
@@ -24,14 +24,19 @@ import { PlanScreen } from './src/screens/PlanScreen';
 import { ScanScreen } from './src/screens/ScanScreen';
 import { HistoryScreen } from './src/screens/HistoryScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
+import { BottomNav } from './src/components/BottomNav';
+import { EditProfileScreen } from './src/screens/EditProfileScreen';
+import { LibraryScreen } from './src/screens/LibraryScreen';
+import { WardrobeScreen } from './src/screens/WardrobeScreen';
 import { OnboardingScreen } from './src/screens/OnboardingScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { SummaryScreen } from './src/screens/SummaryScreen';
 import { WorkoutScreen } from './src/screens/WorkoutScreen';
-import { syncNow } from './src/services/cloud';
+import { signInFromLink, syncNow } from './src/services/cloud';
 import { applyRestored } from './src/services/cloudApply';
-import { updatePip } from './src/services/pip';
+import { loadGifts } from './src/services/gifts';
+import { setPipLook } from './src/services/pip';
 import { onReminderTap, refreshStreakSaver } from './src/services/reminders';
 import { loadHistory, loadOnboarded, loadProfile, loadReminders, loadSettings, saveProfile, saveReminders, saveSettings } from './src/services/storage';
 import { C, applyTheme, prefersReducedMotion, setReducedMotion, themeMode, themeVersion } from './src/theme';
@@ -64,14 +69,13 @@ export default function App() {
       loadProfile().catch(() => DEFAULT_PROFILE),
       loadReminders().catch(() => DEFAULT_REMINDERS),
       loadOnboarded().catch(() => false),
+      loadGifts().catch(() => []),
     ]).then(([settings, profile, reminders, onboarded]) => {
+      setPipLook(profile.look);
       setBoot({ settings, profile, reminders, onboarded });
       // Keep tonight's streak reminder in step with what was done today.
       loadHistory()
-        .then((h) => {
-          updatePip(h);
-          return refreshStreakSaver(reminders, h);
-        })
+        .then((h) => refreshStreakSaver(reminders, h))
         .catch(() => {});
     });
   }, []);
@@ -82,6 +86,7 @@ export default function App() {
   }, []);
 
   const onProfile = useCallback((p: UserProfile) => {
+    setPipLook(p.look);
     setBoot((b) => (b ? { ...b, profile: p } : b));
     saveProfile(p).catch(() => {});
   }, []);
@@ -102,7 +107,7 @@ export default function App() {
           onProfile={onProfile}
           reminders={boot.reminders}
           onReminders={onReminders}
-          initial={boot.onboarded ? [{ name: 'home' }] : [{ name: 'onboarding' }]}
+          initial={boot.onboarded ? (boot.profile.prefs ? [{ name: 'home' }] : [{ name: 'onboarding', returning: true }]) : [{ name: 'onboarding' }]}
         >
           <Router />
         </NavProvider>
@@ -127,6 +132,26 @@ function Router() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Tapping "Sign in" in the email opens pipcoach://auth-callback…: finish signing in, restore or
+  // back up progress, then show the account screen (now signed in).
+  useEffect(() => {
+    const handle = (url: string | null) => {
+      if (!url) return;
+      signInFromLink(url)
+        .then(async (ok) => {
+          if (!ok) return;
+          const r = await syncNow({ profile: nav.profile, settings: nav.settings, reminders: nav.reminders }).catch(() => null);
+          if (r?.restored) await applyRestored(nav, r.restored);
+          reset([{ name: 'home' }, { name: 'account' }]);
+        })
+        .catch((e) => Alert.alert('Sign-in link', e instanceof Error ? e.message : String(e)));
+    };
+    Linking.getInitialURL().then(handle).catch(() => {});
+    const sub = Linking.addEventListener('url', (e) => handle(e.url));
+    return () => sub.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Tapping a reminder opens its exercise (e.g. a posture nudge opens the posture check).
   useEffect(
     () =>
@@ -144,21 +169,55 @@ function Router() {
   // animation picks it up (navigation state lives above this, so you stay on the same screen).
   return (
     <View key={`${themeVersion()}-${prefersReducedMotion()}`} style={{ flex: 1, backgroundColor: C.bg }}>
-      {screenFor(route)}
+      <ScreenIn key={routeKey(route)}>{screenFor(route)}</ScreenIn>
+      {TAB_ROUTES.has(route.name) && <BottomNav active={route.name as TabRoute} />}
     </View>
+  );
+}
+
+/** Screens that show the bottom tab bar. It lives here (not in each screen) so it stays put and its highlight can slide. */
+const TAB_ROUTES = new Set<string>(['home', 'plan', 'history', 'profile']);
+
+// Each new screen fades and lifts in (about 220 ms, native driver) so navigation feels smooth.
+const routeKeys = new WeakMap<Route, number>();
+let routeSeq = 0;
+function routeKey(r: Route): number {
+  let k = routeKeys.get(r);
+  if (k == null) {
+    k = ++routeSeq;
+    routeKeys.set(r, k);
+  }
+  return k;
+}
+
+function ScreenIn({ children }: { children: React.ReactNode }) {
+  const v = useRef(new Animated.Value(prefersReducedMotion() ? 1 : 0)).current;
+  useEffect(() => {
+    Animated.timing(v, { toValue: 1, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }, [v]);
+  return (
+    <Animated.View style={{ flex: 1, opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }] }}>
+      {children}
+    </Animated.View>
   );
 }
 
 function screenFor(route: Route) {
   switch (route.name) {
     case 'onboarding':
-      return <OnboardingScreen />;
+      return <OnboardingScreen returning={route.returning} />;
     case 'home':
       return <HomeScreen />;
     case 'bmi':
       return <BmiScreen />;
     case 'profile':
       return <ProfileScreen />;
+    case 'editProfile':
+      return <EditProfileScreen />;
+    case 'library':
+      return <LibraryScreen />;
+    case 'wardrobe':
+      return <WardrobeScreen />;
     case 'workout':
       return <WorkoutScreen key={`${route.exerciseId}-${route.run?.index ?? ''}`} exerciseId={route.exerciseId} run={route.run} />;
     case 'summary':

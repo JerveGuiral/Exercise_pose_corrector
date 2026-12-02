@@ -17,4 +17,9 @@ export const TIPS: Record<string, string> = {
   tilt: 'Relax both shoulders down and check that your desk and armrests are level.',
   headtilt: 'Center your screen in front of you so your head stays straight.',
   down: 'Keep your eyes on the horizon and slide your head straight back, as if a string pulls the back of your head.',
+  feet: 'Walk your heels in until you can just touch them with your fingertips. Feet too far away shifts the work to your hamstrings.',
+  trail: 'Keep the straight leg locked and push your hips back over the bent leg, as if sitting into a chair beside you.',
+  high: 'Slide down until your thighs are close to parallel. Start with shorter holds at the right depth instead of long holds up high.',
+  reach: 'Let the weight of your head do the work. Rest the same-side hand on top of your head for a deeper, gentle stretch.',
+  shrug: 'Breathe out and let both shoulders melt down before you tilt. Sitting on your opposite hand keeps that shoulder down.',
 };

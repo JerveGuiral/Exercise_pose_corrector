@@ -43,15 +43,66 @@ export function useUser(): User | null | undefined {
   return user;
 }
 
-/** Emails a 6-digit sign-in code (creates the account on first use). */
+/** Where the email's "Sign in" link sends you: straight back into the app. */
+export const AUTH_REDIRECT = 'pipcoach://auth-callback';
+
+/**
+ * Emails a sign-in code and link (creates the account on first use). Supabase's built-in email
+ * sends a link unless custom SMTP is set up, so tapping the link must open the app and sign in.
+ */
 export async function sendCode(email: string): Promise<void> {
-  const { error } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: true } });
+  const { error } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: true, emailRedirectTo: AUTH_REDIRECT } });
   if (error) throw new Error(friendly(error.message));
 }
 
 export async function verifyCode(email: string, code: string): Promise<User> {
   const { data, error } = await supabase.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'email' });
   if (error || !data.user) throw new Error(friendly(error?.message ?? 'That code did not work'));
+  return data.user;
+}
+
+/**
+ * Finishes sign-in from the email link (pipcoach://auth-callback#access_token=…&refresh_token=…,
+ * or ?code=… for PKCE). Returns false when the URL isn't a sign-in link.
+ */
+export async function signInFromLink(url: string): Promise<boolean> {
+  if (!url.startsWith(AUTH_REDIRECT)) return false;
+  const query = url.includes('?') ? url.split('?')[1].split('#')[0] : '';
+  const hash = url.includes('#') ? url.split('#')[1] : '';
+  const p = new URLSearchParams(hash || query);
+  const q = new URLSearchParams(query);
+  const err = p.get('error_description') ?? q.get('error_description');
+  if (err) throw new Error(/expired|invalid/i.test(err) ? 'That sign-in link has expired or was already used. Send a new one.' : err);
+  const access = p.get('access_token');
+  const refresh = p.get('refresh_token');
+  if (access && refresh) {
+    const { error } = await supabase.auth.setSession({ access_token: access, refresh_token: refresh });
+    if (error) throw new Error(friendly(error.message));
+    return true;
+  }
+  const code = q.get('code');
+  if (code) {
+    const { error } = await supabase.auth.exchangeCodeForSession(code);
+    if (error) throw new Error(friendly(error.message));
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Email + password: works without sending any email when "Confirm email" is off in Supabase
+ * (Authentication → Sign In / Providers → Email), so the free plan's email limit never blocks you.
+ */
+export async function signInWithPassword(email: string, password: string): Promise<User> {
+  const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+  if (error || !data.user) throw new Error(friendly(error?.message ?? 'Could not sign in'));
+  return data.user;
+}
+
+export async function createAccount(email: string, password: string): Promise<User> {
+  const { data, error } = await supabase.auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: AUTH_REDIRECT } });
+  if (error || !data.user) throw new Error(friendly(error?.message ?? 'Could not create the account'));
+  if (!data.session) throw new Error('Account created! Open the confirmation email on this phone and tap the link, then you’re in.');
   return data.user;
 }
 
@@ -66,7 +117,17 @@ async function currentUser(): Promise<User | null> {
 }
 
 function friendly(msg: string): string {
-  if (/rate limit|security purposes/i.test(msg)) return 'Please wait a minute before asking for another code.';
+  const wait = msg.match(/after (\d+) seconds?/i);
+  if (wait) return `Please wait ${wait[1]} seconds before asking for another email.`;
+  if (/email rate limit/i.test(msg)) {
+    return 'The free email limit is used up for now (Supabase sends only a few sign-in emails per hour). Use “Password” instead, or try the email again in about an hour.';
+  }
+  if (/rate limit|too many/i.test(msg)) return 'Too many tries. Wait a few minutes, then try again.';
+  if (/invalid login credentials/i.test(msg)) return 'Wrong email or password. New here? Tap “Create account”.';
+  if (/already registered|already exists/i.test(msg)) return 'That email already has an account. Tap “Sign in” instead.';
+  if (/password should be|at least 6/i.test(msg)) return 'Use a password with at least 6 characters.';
+  if (/email not confirmed/i.test(msg)) return 'Confirm your email first (tap the link we sent), then sign in.';
+  if (/signups? not allowed|signup is disabled/i.test(msg)) return 'New accounts are turned off for this app right now.';
   if (/expired|invalid/i.test(msg)) return 'That code is wrong or expired. Request a new one.';
   if (/network|fetch/i.test(msg)) return 'No internet connection. Try again when you are online.';
   return msg;

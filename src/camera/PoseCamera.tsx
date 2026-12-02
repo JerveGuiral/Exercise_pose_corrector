@@ -2,7 +2,8 @@
  * Camera + on-device pose model.
  *
  * Pipeline per frame (on the camera thread, as a worklet):
- *   VisionCamera frame → GPU resizer (192×192 RGB uint8, upright, un-mirrored)
+ *   VisionCamera frame → GPU resizer (upright, un-mirrored RGB)
+ *   → smart crop around where the body was last frame (see crop.ts), 192×192
  *   → MoveNet Lightning (react-native-fast-tflite) → 17 × [y, x, score]
  *   → scheduleOnRN(onPose) back on the React Native thread.
  *
@@ -10,12 +11,14 @@
  * reports is plain numbers, so the rest of the app doesn't depend on them.
  */
 import { requireNativeModule } from 'expo-modules-core';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, StyleSheet, View, type ViewStyle } from 'react-native';
 import { type TfliteModel, loadTensorflowModel } from 'react-native-fast-tflite';
 import { Camera, useCameraDevice, useFrameOutput } from 'react-native-vision-camera';
 import { useResizer } from 'react-native-vision-camera-resizer';
-import { scheduleOnRN } from 'react-native-worklets';
+import { createSynchronizable, scheduleOnRN } from 'react-native-worklets';
+
+import { type Crop, FULL_CROP, blendCrop, cropToSquare, nextCrop, sampleCrop } from './crop';
 
 import { C, themed } from '../theme';
 import { Text } from '../components/Text';
@@ -23,6 +26,8 @@ import { Text } from '../components/Text';
 // Download instructions: assets/models/README.md
 const MODEL = require('../../assets/models/movenet_lightning_int8.tflite');
 const INPUT_SIZE = 192;
+/** The sharper image the smart crop is cut from (the crop is then scaled to INPUT_SIZE). */
+const CROP_SOURCE = 320;
 const ExpoAsset = requireNativeModule<{ downloadAsync: (uri: string, md5Hash: string | null, type: string) => Promise<string> }>('ExpoAsset');
 
 export type Facing = 'front' | 'back';
@@ -82,17 +87,28 @@ function ResizerGate(props: { device: any; model: any; isActive: boolean; onPose
     pixelLayout: 'interleaved',
     scaleMode: 'contain',
   });
+  // A second, sharper resize for the smart crop. If this phone can't make it, tracking simply
+  // uses the whole frame as before.
+  const big: any = useResizer({
+    width: CROP_SOURCE,
+    height: CROP_SOURCE,
+    channelOrder: 'rgb',
+    dataType: 'uint8',
+    pixelLayout: 'interleaved',
+    scaleMode: 'contain',
+  });
   if (r?.error) {
     return <Notice style={props.style} text={`This phone can't run the camera resizer.\n\n${String(r.error)}`} />;
   }
-  if (!r?.resizer) return <Notice style={props.style} text="Starting camera…" busy />;
-  return <TrackingCamera {...props} resizer={r.resizer} />;
+  if (!r?.resizer || (!big?.resizer && !big?.error)) return <Notice style={props.style} text="Starting camera…" busy />;
+  return <TrackingCamera {...props} resizer={r.resizer} cropResizer={big?.resizer ?? null} />;
 }
 
 function TrackingCamera({
   device,
   model,
   resizer,
+  cropResizer,
   isActive,
   onPose,
   style,
@@ -100,6 +116,7 @@ function TrackingCamera({
   device: any;
   model: any;
   resizer: any;
+  cropResizer: any | null;
   isActive: boolean;
   onPose: (f: PoseFrame) => void;
   style?: ViewStyle;
@@ -126,6 +143,15 @@ function TrackingCamera({
       if (f) latest.current(f);
     });
   }, []);
+  // Where to crop the next frame. Shared with the camera thread; reset when the camera changes.
+  const crop = useMemo(() => createSynchronizable<Crop>(FULL_CROP), []);
+  useEffect(() => {
+    try {
+      crop.setBlocking(FULL_CROP);
+    } catch {
+      // not supported: the camera thread falls back to the whole frame
+    }
+  }, [crop, device]);
   const failed = useRef(false);
   const report = useCallback((msg: string) => {
     if (!failed.current) console.warn('[PoseCamera]', msg);
@@ -140,19 +166,34 @@ function TrackingCamera({
         const w = frame.width as number;
         const h = frame.height as number;
         const ori = frame.orientation as string;
-        const resized = resizer.resize(frame);
+        let c: Crop = FULL_CROP;
+        if (cropResizer) {
+          try {
+            c = crop.getDirty();
+          } catch {
+            c = FULL_CROP;
+          }
+        }
+        const zoom = c[2] < 1;
+        // VisionCamera Android maps CameraOrientation LEFT/RIGHT -> 270/90 while
+        // Resizer.comp applies inverseRotation = 360 - deg, leaving portrait frames
+        // rotated 180 degrees, so those are read upside down to give MoveNet upright people.
+        const flip = ori === 'left' || ori === 'right';
+        const resized = (zoom ? cropResizer : resizer).resize(frame);
         let inputBytes: Uint8Array;
         try {
-          // Copy out of GPU-mapped memory before rotating/releasing.
-          inputBytes = new Uint8Array(new Uint8Array(resized.getPixelBuffer()));
+          if (zoom) {
+            inputBytes = new Uint8Array(INPUT_SIZE * INPUT_SIZE * 3);
+            sampleCrop(new Uint8Array(resized.getPixelBuffer()), CROP_SOURCE, inputBytes, INPUT_SIZE, c, flip);
+          } else {
+            // Copy out of GPU-mapped memory before rotating/releasing.
+            inputBytes = new Uint8Array(new Uint8Array(resized.getPixelBuffer()));
+          }
         } finally {
           resized.dispose();
         }
 
-        // VisionCamera Android maps CameraOrientation LEFT/RIGHT -> 270/90 while
-        // Resizer.comp applies inverseRotation = 360 - deg, leaving portrait frames
-        // rotated 180 degrees. Flip 180 deg in-place so MoveNet sees upright humans.
-        if (ori === 'left' || ori === 'right') {
+        if (!zoom && flip) {
           const totalPixels = INPUT_SIZE * INPUT_SIZE;
           const half = totalPixels >> 1;
           for (let i = 0; i < half; i++) {
@@ -173,6 +214,15 @@ function TrackingCamera({
         const outputs = model.runSync([inputBytes.buffer]);
         const out = outputs[0];
         const values = ArrayBuffer.isView(out) ? (out as unknown as Float32Array) : new Float32Array(out);
+        // Model output is relative to the crop; bring it back to the whole square image.
+        const sq = cropToSquare(values, c);
+        if (cropResizer) {
+          try {
+            crop.setBlocking(blendCrop(c, nextCrop(sq)));
+          } catch {
+            // keep using the whole frame
+          }
+        }
 
         // Undo 'contain' letterboxing back into [0..1] of the upright frame.
         const fw = Math.min(w, h);
@@ -185,13 +235,18 @@ function TrackingCamera({
 
         const keypoints: number[] = [];
         for (let i = 0; i < 17; i++) {
-          const yModel = values[i * 3];
-          const xModel = values[i * 3 + 1];
-          const score = values[i * 3 + 2];
-          keypoints.push((yModel - padY) / spanY, (xModel - padX) / spanX, score);
+          keypoints.push((sq[i * 3] - padY) / spanY, (sq[i * 3 + 1] - padX) / spanX, sq[i * 3 + 2]);
         }
         scheduleOnRN(deliver, keypoints, w, h);
       } catch (e) {
+        // If the zoomed path ever fails on this phone, go back to the whole frame next time.
+        if (cropResizer) {
+          try {
+            crop.setBlocking(FULL_CROP);
+          } catch {
+            // ignore
+          }
+        }
         scheduleOnRN(report, String(e));
       } finally {
         frame.dispose();

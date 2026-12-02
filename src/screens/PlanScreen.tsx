@@ -3,10 +3,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { BottomNav } from '../components/BottomNav';
 import { ExerciseIcon } from '../components/ExerciseIcon';
 import { Mascot } from '../components/Mascot';
-import { Button, Caption, Card, ConfirmModal, FadeSlideIn } from '../components/ui';
+import { Button, Caption, Card, ConfirmModal, FadeSlideIn, GradientCard } from '../components/ui';
 import { exerciseById } from '../core/exercises';
 import {
   LEVEL_DOWN_SCORE,
@@ -15,12 +14,12 @@ import {
   type PlanState,
   type PlanTemplate,
   nextSession,
-  recommendedTemplate,
   startPlan,
   templateById,
   totalSessions,
 } from '../core/plans';
 import { describeStep, estimateMinutes } from '../core/routines';
+import { planFor, prefsFromProfile } from '../core/personalize';
 import { useNav } from '../navigation';
 import { loadPlan, savePlan } from '../services/storage';
 import { C, R, S, SHADOW, T, tabular, tintFor, themed } from '../theme';
@@ -89,14 +88,13 @@ export function PlanScreen() {
         ]}
       />
 
-      <BottomNav active="plan" />
     </SafeAreaView>
   );
 }
 
 function ChoosePlan({ onPick, onCancel }: { onPick: (t: PlanTemplate) => void; onCancel?: () => void }) {
   const { profile } = useNav();
-  const rec = recommendedTemplate(profile.goal);
+  const rec = templateById(planFor(prefsFromProfile(profile)));
   const ordered = [rec, ...PLAN_TEMPLATES.filter((t) => t.id !== rec.id)];
   return (
     <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
@@ -123,9 +121,9 @@ function ChoosePlan({ onPick, onCancel }: { onPick: (t: PlanTemplate) => void; o
               </View>
             )}
             <View style={s.tHead}>
-              <View style={s.tIcon}>
-                <MaterialCommunityIcons name={t.icon as IconName} size={26} color={C.link} />
-              </View>
+              <GradientCard from={C.accent} to={C.accentDeep} style={s.tIcon} bubbles={false}>
+                <MaterialCommunityIcons name={t.icon as IconName} size={26} color={C.accentInk} />
+              </GradientCard>
               <View style={{ flex: 1 }}>
                 <Text style={T.headline}>{t.title}</Text>
                 <Text style={s.tMeta}>
@@ -137,9 +135,9 @@ function ChoosePlan({ onPick, onCancel }: { onPick: (t: PlanTemplate) => void; o
             <Text style={s.muted}>{t.subtitle}</Text>
             <View style={s.icons}>
               {[...new Set(t.sessions.flatMap((x) => x.steps.map((y) => y.exerciseId)))].map((id) => (
-                <View key={id} style={[s.miniIcon, { backgroundColor: tintFor(id).solid }]}>
-                  <ExerciseIcon id={id} size={22} color={C.accentInk} />
-                </View>
+                <GradientCard key={id} from={tintFor(id).grad[0]} to={tintFor(id).grad[1]} style={s.miniIcon} bubbles={false}>
+                  <ExerciseIcon id={id} size={22} color="#FFFFFF" />
+                </GradientCard>
               ))}
             </View>
           </Pressable>

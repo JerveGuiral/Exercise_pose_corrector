@@ -5,7 +5,7 @@ import { demoClip } from '../core/demos';
 import { SkeletonReplay } from './SkeletonReplay';
 
 /** Neck-focused moves draw the ear → shoulder line so the head movement is clear. */
-const NECK = new Set(['posture', 'chintuck']);
+const NECK = new Set(['posture', 'chintuck', 'neckstretch', 'shrug']);
 
 /** A looping "perfect form" demo for an exercise that fills the width it's given. */
 export function DemoCard({

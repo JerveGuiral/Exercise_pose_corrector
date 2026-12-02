@@ -60,6 +60,58 @@ export const PLAN_TEMPLATES: PlanTemplate[] = [
       { title: 'Move & reset', steps: [{ exerciseId: 'jack', base: 20 }, { exerciseId: 'lunge', base: 8 }, { exerciseId: 'chintuck', base: 20 }] },
     ],
   },
+  {
+    id: 'neck',
+    title: 'Neck & Shoulder Relief',
+    subtitle: 'For stiff necks and tight shoulders. Gentle stretches plus the strength that keeps it away.',
+    icon: 'head-heart-outline',
+    weeks: 4,
+    perWeek: 3,
+    sessions: [
+      { title: 'Release', steps: [{ exerciseId: 'neckstretch', base: 20 }, { exerciseId: 'shrug', base: 10 }, { exerciseId: 'chintuck', base: 20 }] },
+      { title: 'Open up', steps: [{ exerciseId: 'yraise', base: 8 }, { exerciseId: 'sidebend', base: 8 }, { exerciseId: 'chintuck', base: 20 }] },
+      { title: 'Strengthen', steps: [{ exerciseId: 'yraise', base: 10 }, { exerciseId: 'press', base: 8 }, { exerciseId: 'neckstretch', base: 20 }] },
+    ],
+  },
+  {
+    id: 'core',
+    title: 'Core & Abs',
+    subtitle: 'A strong, steady middle that supports your back and posture.',
+    icon: 'shield-half-full',
+    weeks: 4,
+    perWeek: 3,
+    sessions: [
+      { title: 'Front core', steps: [{ exerciseId: 'plank', base: 20 }, { exerciseId: 'bridge', base: 10 }, { exerciseId: 'climber', base: 12 }] },
+      { title: 'Sides', steps: [{ exerciseId: 'sideplank', base: 15 }, { exerciseId: 'sidebend', base: 10 }, { exerciseId: 'bridge', base: 10 }] },
+      { title: 'Full core', steps: [{ exerciseId: 'plank', base: 20 }, { exerciseId: 'sideplank', base: 15 }, { exerciseId: 'bridge', base: 12 }] },
+    ],
+  },
+  {
+    id: 'cardio',
+    title: 'Cardio Kickstart',
+    subtitle: 'Get your heart pumping with short, fun intervals that grow as you get fitter.',
+    icon: 'heart-pulse',
+    weeks: 4,
+    perWeek: 3,
+    sessions: [
+      { title: 'Jump start', steps: [{ exerciseId: 'jack', base: 20 }, { exerciseId: 'highknees', base: 16 }, { exerciseId: 'sumosquat', base: 10 }] },
+      { title: 'Climb', steps: [{ exerciseId: 'climber', base: 12 }, { exerciseId: 'jack', base: 20 }, { exerciseId: 'plank', base: 20 }] },
+      { title: 'Burn', steps: [{ exerciseId: 'highknees', base: 20 }, { exerciseId: 'squat', base: 10 }, { exerciseId: 'jack', base: 24 }] },
+    ],
+  },
+  {
+    id: 'gentle',
+    title: 'Joint-Friendly Strength',
+    subtitle: 'Get stronger without jumping, kneeling or floor push-ups. Easy on knees and wrists.',
+    icon: 'leaf',
+    weeks: 4,
+    perWeek: 3,
+    sessions: [
+      { title: 'Glutes & back', steps: [{ exerciseId: 'bridge', base: 10 }, { exerciseId: 'yraise', base: 8 }, { exerciseId: 'curl', base: 10 }] },
+      { title: 'Arms & shoulders', steps: [{ exerciseId: 'press', base: 10 }, { exerciseId: 'curl', base: 10 }, { exerciseId: 'shrug', base: 10 }] },
+      { title: 'Posture power', steps: [{ exerciseId: 'yraise', base: 10 }, { exerciseId: 'bridge', base: 12 }, { exerciseId: 'chintuck', base: 20 }] },
+    ],
+  },
 ];
 
 export const templateById = (id: string): PlanTemplate => PLAN_TEMPLATES.find((t) => t.id === id) ?? PLAN_TEMPLATES[0];
@@ -77,10 +129,12 @@ export type PlanState = {
   levels: Record<string, number>;
   /** Recent form scores per exercise since the last level change, newest last. */
   recent: Record<string, number[]>;
+  /** Sets per exercise in each session (from how long you said you have). Default 1. */
+  sets?: number;
 };
 
-export function startPlan(templateId: string, now: Date = new Date()): PlanState {
-  return { templateId, startedAt: now.toISOString(), done: 0, levels: {}, recent: {} };
+export function startPlan(templateId: string, now: Date = new Date(), sets?: number): PlanState {
+  return { templateId, startedAt: now.toISOString(), done: 0, levels: {}, recent: {}, ...(sets && sets > 1 ? { sets } : {}) };
 }
 
 export const totalSessions = (t: PlanTemplate) => t.weeks * t.perWeek;
@@ -104,7 +158,8 @@ export function nextSession(state: PlanState): PlannedSession | null {
     title: s.title,
     steps: s.steps.map((st) => {
       const n = targetFor(st.exerciseId, st.base, state.levels[st.exerciseId] ?? 0);
-      return exerciseById(st.exerciseId).kind === 'hold' ? { exerciseId: st.exerciseId, holdSeconds: n } : { exerciseId: st.exerciseId, targetReps: n };
+      const sets = state.sets && state.sets > 1 ? { sets: state.sets } : {};
+      return exerciseById(st.exerciseId).kind === 'hold' ? { exerciseId: st.exerciseId, holdSeconds: n, ...sets } : { exerciseId: st.exerciseId, targetReps: n, ...sets };
     }),
   };
 }

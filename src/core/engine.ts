@@ -1,4 +1,5 @@
 import type { AngleLabel, Exercise, Fault, ReadContext, Reading } from './exercises';
+import { PoseSmoother } from './filters';
 import type { Pt } from './landmarks';
 import { MIN_QUALITY, lowQualityHint, trackingQuality } from './setup';
 import { type SessionRecord, type WorkoutSettings, formatDuration } from './models';
@@ -18,10 +19,6 @@ const CLIP_LEAD_FRAMES = 6;
 
 /** Frames a fault must persist before it counts, to ignore tracking jitter. */
 const FAULT_FRAMES = 4;
-/** Keypoint smoothing: steady when still, responsive when moving (alpha grows with motion). */
-const SMOOTH_MIN = 0.35;
-const SMOOTH_MAX = 0.9;
-const SMOOTH_GAIN = 3;
 /** The screen around the camera refreshes at most this often; the skeleton itself updates every frame. */
 const UI_FRAME_MS = 120;
 
@@ -106,6 +103,7 @@ export class WorkoutEngine {
   private monitorDoneSaid = false;
   private faultFrames: Record<string, number> = {};
   private prev: Pt[] | null = null;
+  private smoother = new PoseSmoother();
   private listeners = new Set<() => void>();
 
   constructor(exercise: Exercise, settings: WorkoutSettings) {
@@ -299,6 +297,7 @@ export class WorkoutEngine {
 
     if (!raw) {
       this.prev = null;
+      this.smoother.reset();
       this.points = null;
       this.positioned = false;
       this.lostFrames++;
@@ -315,7 +314,7 @@ export class WorkoutEngine {
     }
 
     this.lostFrames = 0;
-    const p = this.smooth(raw);
+    const p = this.smooth(raw, dt);
     this.points = p;
     const r = this.exercise.read(p, this.ctx);
     if (this.positioned !== !r.need) this.uiDirty = true;
@@ -367,23 +366,9 @@ export class WorkoutEngine {
 
   // ---------------------------------------------------------------- internals
 
-  private smooth(raw: Pt[]): Pt[] {
-    const prev = this.prev;
-    if (!prev || prev.length !== raw.length) {
-      this.uiDirty = true; // person (re)appeared
-      return (this.prev = raw);
-    }
-    // Movement is measured in shoulder-widths so it works at any distance from the camera.
-    const scale = Math.max(Math.hypot(raw[5].x - raw[6].x, raw[5].y - raw[6].y), 40);
-    const out = raw.map((q, i) => {
-      const o = prev[i];
-      // Don't drag a point toward a position it never had (low-confidence jumps).
-      if (o.v < 0.1) return q;
-      const moved = Math.hypot(q.x - o.x, q.y - o.y) / scale;
-      const a = Math.min(SMOOTH_MAX, SMOOTH_MIN + moved * SMOOTH_GAIN);
-      return { x: o.x + a * (q.x - o.x), y: o.y + a * (q.y - o.y), v: q.v };
-    });
-    return (this.prev = out);
+  private smooth(raw: Pt[], dtMs: number): Pt[] {
+    if (!this.prev) this.uiDirty = true; // person (re)appeared
+    return (this.prev = this.smoother.smooth(raw, dtMs));
   }
 
   /** Records skeleton frames during a rep (plus a short lead-in) for the summary replay. */

@@ -1,13 +1,14 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button, Caption, Card, ConfirmModal, FadeSlideIn, Header, useToast } from '../components/ui';
 import { isValidEmail } from '../core/sync';
+import { KeyboardSafe } from '../components/KeyboardSafe';
 import { useNav } from '../navigation';
 import { applyRestored } from '../services/cloudApply';
-import { lastSyncAt, sendCode, signOut, syncNow, useUser, verifyCode } from '../services/cloud';
+import { createAccount, lastSyncAt, sendCode, signInWithPassword, signOut, syncNow, useUser, verifyCode } from '../services/cloud';
 import { C, R, S, T, themed } from '../theme';
 import { Text, TextInput } from '../components/Text';
 
@@ -33,6 +34,10 @@ export function AccountScreen() {
   const [error, setError] = useState<string | null>(null);
   const [lastSync, setLastSync] = useState<number | null>(null);
   const [confirmOut, setConfirmOut] = useState(false);
+  const [mode, setMode] = useState<'password' | 'email'>('password');
+  const [password, setPassword] = useState('');
+  const [showPw, setShowPw] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
 
   useEffect(() => {
     lastSyncAt().then(setLastSync);
@@ -65,17 +70,49 @@ export function AccountScreen() {
     }
   };
 
+  // Supabase allows one email every 60 s per address; count down instead of failing.
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
+
   const onSend = () =>
     run(async () => {
       if (!isValidEmail(email)) throw new Error('Enter a valid email address.');
-      await sendCode(email);
+      if (cooldown > 0) throw new Error(`Please wait ${cooldown} seconds before asking for another email.`);
+      try {
+        await sendCode(email);
+      } catch (e) {
+        const wait = String(e instanceof Error ? e.message : e).match(/wait (\d+) seconds/);
+        if (wait) setCooldown(Number(wait[1]));
+        throw e;
+      }
       setStep('code');
       setCode('');
+      setCooldown(60);
+    });
+
+  const checkPassword = () => {
+    if (!isValidEmail(email)) throw new Error('Enter a valid email address.');
+    if (password.length < 6) throw new Error('Use a password with at least 6 characters.');
+  };
+  const onPasswordSignIn = () =>
+    run(async () => {
+      checkPassword();
+      await signInWithPassword(email, password);
+      await doSync(true).catch((e) => setError(`Signed in, but sync failed: ${e instanceof Error ? e.message : e}`));
+    });
+  const onCreateAccount = () =>
+    run(async () => {
+      checkPassword();
+      await createAccount(email, password);
+      await doSync(true).catch((e) => setError(`Signed in, but sync failed: ${e instanceof Error ? e.message : e}`));
     });
 
   const onVerify = () =>
     run(async () => {
-      if (!/^\d{6}$/.test(code.trim())) throw new Error('Enter the 6-digit code from the email.');
+      if (!/^\d{6,10}$/.test(code.trim())) throw new Error('Enter the number code from the email.');
       await verifyCode(email, code);
       await doSync(true).catch((e) => setError(`Signed in, but sync failed: ${e instanceof Error ? e.message : e}`));
     });
@@ -83,7 +120,7 @@ export function AccountScreen() {
   return (
     <SafeAreaView style={s.screen} edges={['top', 'left', 'right', 'bottom']}>
       <Header title="Account & backup" onBack={nav.back} />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardSafe>
         <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           {user === undefined ? (
             <ActivityIndicator color={C.link} style={{ marginTop: 40 }} />
@@ -126,7 +163,63 @@ export function AccountScreen() {
                 <Perk icon="shield-lock-outline" text="Only scores and rep counts are synced. Video never leaves your phone." />
               </Card>
 
-              {step === 'email' ? (
+              <View style={s.segment} accessibilityRole="tablist">
+                {(['password', 'email'] as const).map((m) => (
+                  <Pressable
+                    key={m}
+                    onPress={() => {
+                      setMode(m);
+                      setError(null);
+                    }}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: mode === m }}
+                    style={[s.segBtn, mode === m && s.segOn]}
+                  >
+                    <MaterialCommunityIcons name={m === 'password' ? 'form-textbox-password' : 'email-fast-outline'} size={17} color={mode === m ? C.accentInk : C.muted} />
+                    <Text style={[s.segText, mode === m && { color: C.accentInk }]}>{m === 'password' ? 'Password' : 'Email link'}</Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              {mode === 'password' ? (
+                <View style={{ gap: S.sm }}>
+                  <Caption>Email</Caption>
+                  <TextInput
+                    value={email}
+                    onChangeText={setEmail}
+                    placeholder="you@example.com"
+                    placeholderTextColor={C.muted}
+                    autoCapitalize="none"
+                    autoComplete="email"
+                    keyboardType="email-address"
+                    returnKeyType="next"
+                    style={s.input}
+                    accessibilityLabel="Email address"
+                  />
+                  <Caption>Password</Caption>
+                  <View style={s.pwRow}>
+                    <TextInput
+                      value={password}
+                      onChangeText={setPassword}
+                      placeholder="At least 6 characters"
+                      placeholderTextColor={C.muted}
+                      secureTextEntry={!showPw}
+                      autoCapitalize="none"
+                      autoComplete="password"
+                      returnKeyType="go"
+                      onSubmitEditing={onPasswordSignIn}
+                      style={[s.input, { flex: 1, paddingRight: 52 }]}
+                      accessibilityLabel="Password"
+                    />
+                    <Pressable onPress={() => setShowPw((v) => !v)} hitSlop={10} style={s.eye} accessibilityRole="button" accessibilityLabel={showPw ? 'Hide password' : 'Show password'}>
+                      <MaterialCommunityIcons name={showPw ? 'eye-off-outline' : 'eye-outline'} size={22} color={C.muted} />
+                    </Pressable>
+                  </View>
+                  <Button label={busy ? 'Signing in…' : 'Sign in'} icon="login" disabled={busy} onPress={onPasswordSignIn} />
+                  <Button label="Create account" icon="account-plus-outline" variant="outline" disabled={busy} onPress={onCreateAccount} />
+                  <Text style={s.small}>No email needed, so it works even when the email limit is reached. Use the same email and password on a new phone to restore your progress.</Text>
+                </View>
+              ) : step === 'email' ? (
                 <View style={{ gap: S.sm }}>
                   <Caption>Email</Caption>
                   <TextInput
@@ -143,30 +236,31 @@ export function AccountScreen() {
                     accessibilityLabel="Email address"
                   />
                   <Button label={busy ? 'Sending…' : 'Email me a sign-in code'} icon="email-fast-outline" disabled={busy} onPress={onSend} />
-                  <Text style={s.small}>No password needed. I'll email you a 6-digit code.</Text>
+                  <Text style={s.small}>No password needed. I'll email you a sign-in code.</Text>
                 </View>
               ) : (
                 <View style={{ gap: S.sm }}>
                   <Caption>Code sent to {email.trim()}</Caption>
+                  <Text style={s.small}>On this phone, just tap “Sign in” in the email and the app opens signed in. If the email shows a number code instead, type it here. Can’t find it? Check Spam or Promotions.</Text>
                   <TextInput
                     value={code}
-                    onChangeText={(t) => setCode(t.replace(/\D/g, '').slice(0, 6))}
-                    placeholder="123456"
+                    onChangeText={(t) => setCode(t.replace(/\D/g, '').slice(0, 10))}
+                    placeholder="Code from the email"
                     placeholderTextColor={C.muted}
                     keyboardType="number-pad"
                     autoComplete="one-time-code"
                     textContentType="oneTimeCode"
-                    maxLength={6}
+                    maxLength={10}
                     autoFocus
                     returnKeyType="done"
                     onSubmitEditing={onVerify}
                     style={[s.input, s.codeInput]}
-                    accessibilityLabel="6-digit sign-in code"
+                    accessibilityLabel="Sign-in code from your email"
                   />
-                  <Button label={busy ? 'Checking…' : 'Sign in'} icon="login" disabled={busy || code.length !== 6} onPress={onVerify} />
+                  <Button label={busy ? 'Checking…' : 'Sign in'} icon="login" disabled={busy || code.length < 6} onPress={onVerify} />
                   <View style={{ flexDirection: 'row', gap: S.sm }}>
                     <Button label="Change email" variant="outline" onPress={() => setStep('email')} style={{ flex: 1 }} />
-                    <Button label="Resend" variant="outline" disabled={busy} onPress={onSend} style={{ flex: 1 }} />
+                    <Button label={cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend'} variant="outline" disabled={busy || cooldown > 0} onPress={onSend} style={{ flex: 1 }} />
                   </View>
                 </View>
               )}
@@ -180,7 +274,7 @@ export function AccountScreen() {
             </View>
           )}
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardSafe>
 
       <toast.Toast bottom={24} />
 
@@ -230,4 +324,10 @@ const s = themed(() => StyleSheet.create({
   codeInput: { fontSize: 28, letterSpacing: 10, textAlign: 'center' },
   error: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.badSoft, borderRadius: R.md, padding: 12 },
   errorText: { flex: 1, color: C.badInk, fontSize: 13, fontWeight: '700' },
+  segment: { flexDirection: 'row', gap: 4, backgroundColor: C.panel2, borderRadius: R.lg, padding: 4 },
+  segBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44, borderRadius: R.md },
+  segOn: { backgroundColor: C.accent },
+  segText: { color: C.muted, fontSize: 14, fontWeight: '800' },
+  pwRow: { justifyContent: 'center' },
+  eye: { position: 'absolute', right: 14 },
 }));

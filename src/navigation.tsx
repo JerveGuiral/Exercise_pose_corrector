@@ -20,10 +20,13 @@ export type TabRoute = 'home' | 'plan' | 'history' | 'profile';
 
 /** A tiny stack navigator: enough for main tabs + workout/summary/detail screens. */
 export type Route =
-  | { name: 'onboarding' }
+  | { name: 'onboarding'; returning?: boolean }
   | { name: 'home' }
   | { name: 'bmi' }
   | { name: 'profile' }
+  | { name: 'editProfile' }
+  | { name: 'library' }
+  | { name: 'wardrobe' }
   | { name: 'workout'; exerciseId: string; run?: RoutineRun }
   | { name: 'summary'; record: SessionRecord; fromHistory?: boolean; newBadges?: string[]; run?: RoutineRun; levelUps?: string[] }
   | { name: 'plan' }

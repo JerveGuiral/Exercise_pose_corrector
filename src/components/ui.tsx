@@ -1,6 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Modal, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle, Defs, Line, LinearGradient as SvgGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 
@@ -40,10 +41,11 @@ export function Caption({
 }
 
 /**
- * Card with a soft diagonal gradient and decorative bubbles, for hero sections.
- * Drawn with SVG, so it needs no extra native module.
+ * Card with a soft diagonal gradient and decorative bubbles, for hero sections and tiles.
+ * Native gradient (expo-linear-gradient): drawn by the GPU in one pass, with no layout
+ * measuring or SVG work, so lists of these scroll smoothly.
  */
-export function GradientCard({
+export const GradientCard = React.memo(function GradientCard({
   from,
   to,
   children,
@@ -52,35 +54,83 @@ export function GradientCard({
 }: {
   from: string;
   to: string;
-  children: React.ReactNode;
+  children?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   bubbles?: boolean;
 }) {
-  const [size, setSize] = useState({ w: 0, h: 0 });
-  const id = useRef(`g${Math.random().toString(36).slice(2, 9)}`).current;
   return (
-    <View style={[s.gradCard, style]} onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
-      {size.w > 0 && (
-        <Svg width={size.w} height={size.h} style={StyleSheet.absoluteFill} pointerEvents="none">
-          <Defs>
-            <SvgGradient id={id} x1="0" y1="0" x2="1" y2="1">
-              <Stop offset="0" stopColor={from} />
-              <Stop offset="1" stopColor={to} />
-            </SvgGradient>
-          </Defs>
-          <Rect x={0} y={0} width={size.w} height={size.h} fill={`url(#${id})`} />
-          {bubbles && (
-            <>
-              <Circle cx={size.w - 30} cy={22} r={58} fill="#FFFFFF" opacity={0.1} />
-              <Circle cx={size.w - 4} cy={size.h - 10} r={34} fill="#FFFFFF" opacity={0.08} />
-              <Circle cx={18} cy={size.h + 6} r={44} fill="#FFFFFF" opacity={0.07} />
-            </>
-          )}
-        </Svg>
+    <LinearGradient colors={[from, to]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[s.gradCard, style]}>
+      {bubbles && (
+        <>
+          <View pointerEvents="none" style={[s.bubble, { width: 116, height: 116, right: -28, top: -36, opacity: 0.1 }]} />
+          <View pointerEvents="none" style={[s.bubble, { width: 68, height: 68, right: -30, bottom: -24, opacity: 0.08 }]} />
+          <View pointerEvents="none" style={[s.bubble, { width: 88, height: 88, left: -26, bottom: -50, opacity: 0.07 }]} />
+        </>
       )}
       {children}
-    </View>
+    </LinearGradient>
   );
+});
+
+/**
+ * A pressable that squishes slightly under your finger and springs back: the small bit of
+ * physical feedback that makes cards feel alive. Runs on the native driver.
+ */
+export function PressableScale({
+  children,
+  style,
+  containerStyle,
+  onPress,
+  scaleTo = 0.95,
+  accessibilityLabel,
+  accessibilityHint,
+  accessibilityRole = 'button',
+  accessibilityState,
+  disabled,
+}: {
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+  /** Style for the outer touch area (e.g. flex: 1 so equal-width tiles also get equal height). */
+  containerStyle?: StyleProp<ViewStyle>;
+  onPress?: () => void;
+  scaleTo?: number;
+  accessibilityLabel?: string;
+  accessibilityHint?: string;
+  accessibilityRole?: 'button' | 'radio' | 'checkbox' | 'link';
+  accessibilityState?: { selected?: boolean; checked?: boolean; disabled?: boolean };
+  disabled?: boolean;
+}) {
+  const v = useRef(new Animated.Value(1)).current;
+  const to = (x: number) => {
+    if (prefersReducedMotion()) return;
+    Animated.spring(v, { toValue: x, useNativeDriver: true, speed: 40, bounciness: x === 1 ? 10 : 0 }).start();
+  };
+  return (
+    <Pressable
+      onPress={onPress}
+      onPressIn={() => to(scaleTo)}
+      onPressOut={() => to(1)}
+      style={containerStyle}
+      disabled={disabled}
+      accessibilityRole={accessibilityRole}
+      accessibilityLabel={accessibilityLabel}
+      accessibilityHint={accessibilityHint}
+      accessibilityState={accessibilityState}
+    >
+      <Animated.View style={[style, { transform: [{ scale: v }] }]}>{children}</Animated.View>
+    </Pressable>
+  );
+}
+
+/** Pops in with a little overshoot (for icons, badges and picks). */
+export function PopIn({ children, delay = 0, style }: { children: React.ReactNode; delay?: number; style?: StyleProp<ViewStyle> }) {
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.spring(v, { toValue: 1, delay, useNativeDriver: true, friction: 5, tension: 140 }).start();
+  }, [v, delay]);
+  if (prefersReducedMotion()) return <View style={style}>{children}</View>;
+  const scale = v.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] });
+  return <Animated.View style={[style, { opacity: v.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 1, 1] }), transform: [{ scale }] }]}>{children}</Animated.View>;
 }
 
 /** Smooth 60fps fade + upward slide entrance for cards and sections. */
@@ -607,6 +657,7 @@ const s = themed(() => StyleSheet.create({
   captionRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   captionIcon: { width: 24, height: 24, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   gradCard: { borderRadius: R.xxl, overflow: 'hidden' },
+  bubble: { position: 'absolute', borderRadius: 999, backgroundColor: '#FFFFFF' },
   stat: { flex: 1, backgroundColor: C.panel, borderRadius: R.lg, borderWidth: 1, borderColor: C.line, paddingHorizontal: 12, paddingVertical: 12, gap: 4, ...SHADOW.sm },
   statSmall: { backgroundColor: C.panel2, borderWidth: 1, borderColor: C.line, borderRadius: 13, paddingHorizontal: 9, paddingVertical: 8, ...SHADOW.sm },
   statHead: { flexDirection: 'row', alignItems: 'center', gap: 4 },

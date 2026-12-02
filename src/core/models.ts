@@ -1,3 +1,6 @@
+import type { Prefs } from './personalize';
+import type { Look } from './wardrobe';
+
 export type WorkoutSettings = {
   targetReps: number;
   holdSeconds: number;
@@ -69,7 +72,8 @@ export type SessionRecord = {
 };
 
 export type FitnessGoal = 'posture' | 'strength' | 'active' | 'flexibility';
-export type AvatarStyle = 'teal' | 'coral' | 'sky' | 'amber';
+/** The first four are free; the rest are unlocked by gifts (core/rewards.ts). */
+export type AvatarStyle = 'teal' | 'coral' | 'sky' | 'amber' | 'grape' | 'midnight' | 'gold' | 'lime' | 'rose';
 
 export type UserProfile = {
   name: string;
@@ -80,6 +84,10 @@ export type UserProfile = {
   avatar: AvatarStyle;
   /** Active days per week the user aims for. */
   weeklyGoal: number;
+  /** Answers from the first-run quiz (goals, level, time, joints to protect). */
+  prefs?: Prefs;
+  /** Pip's outfit chosen in the wardrobe (unset = wear everything unlocked). */
+  look?: Look;
 };
 
 export const DEFAULT_PROFILE: UserProfile = {

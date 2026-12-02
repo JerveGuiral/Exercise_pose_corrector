@@ -37,7 +37,10 @@ export type Reading = {
 };
 
 /** State shared across frames (posture calibration). */
-export type ReadContext = { postureBaseline?: number; lastFrontRatio?: number };
+export type ReadContext = { postureBaseline?: number; lastFrontRatio?: number; shrugBase?: number };
+
+/** Joints a move loads, so people who asked to go easy on them get gentler suggestions. */
+export type Stress = 'knees' | 'wrists' | 'shoulders';
 
 export type Exercise = {
   id: string;
@@ -60,6 +63,12 @@ export type Exercise = {
    * accuracy (a 2026 study: squat detection 0% at a poor side angle vs 95.5% diagonal).
    */
   facing?: Facing;
+  /** 1 = beginner friendly, 2 = moderate, 3 = harder. */
+  level?: 1 | 2 | 3;
+  /** Main muscles / areas worked, for the exercise sheet and search. */
+  muscles?: string;
+  /** Joints this move loads (see Stress). */
+  stress?: Stress[];
   /** Joints the exercise needs to see clearly; a function gets the better-visible body side. */
   keyJoints?: number[] | ((s: Side) => number[]);
   /** Rep exercises: start position, fully-worked position, and 0..1 depth. */
@@ -491,20 +500,464 @@ export const yRaise: Exercise = {
 
 const VISIBLE_EAR = 0.3;
 
-export const EXERCISES: Exercise[] = [squat, pushup, lunge, curl, press, jumpingJack, plank, posture, chinTuck, yRaise];
+// ---------------------------------------------------------------------------
+// Added in v1.6: more beginner-friendly strength, cardio, core and desk-relief moves.
+// Each one is judged only from what MoveNet's 17 points can see reliably.
 
-/** Camera setup per exercise: the facing that gives the best tracking, and the joints that must be visible. */
-const SETUP: Record<string, Pick<Exercise, 'facing' | 'keyJoints'>> = {
-  squat: { facing: 'side', keyJoints: (s) => [s.sh, s.hip, s.kn, s.an] },
-  pushup: { facing: 'side', keyJoints: (s) => [s.sh, s.el, s.wr, s.hip, s.an] },
-  lunge: { facing: 'any', keyJoints: [11, 12, 13, 14, 15, 16] },
-  curl: { facing: 'any', keyJoints: (s) => [s.sh, s.el, s.wr] },
-  press: { facing: 'front', keyJoints: [5, 6, 7, 8, 9, 10] },
-  jack: { facing: 'front', keyJoints: [5, 6, 9, 10, 11, 12, 15, 16] },
-  plank: { facing: 'side', keyJoints: (s) => [s.sh, s.hip, s.an] },
-  posture: { facing: 'any', keyJoints: [0, 5, 6] },
-  chintuck: { facing: 'side', keyJoints: (s) => [s.ear, s.sh] },
-  yraise: { facing: 'front', keyJoints: [5, 6, 9, 10] },
+/** Hips off the shoulder→knee line (knee push-up): positive = sagging, negative = piked. */
+function hipOffKneeLine(p: Pt[], s: Side): number {
+  const sh = p[s.sh], hip = p[s.hip], kn = p[s.kn];
+  const dx = kn.x - sh.x;
+  const t = (hip.x - sh.x) / (Math.abs(dx) < 1e-6 ? 1e-6 : dx);
+  return hip.y - (sh.y + t * (kn.y - sh.y));
+}
+
+export const kneePushup: Exercise = {
+  id: 'kneepushup',
+  name: 'Knee push-up',
+  shortName: 'Knee push-up',
+  kind: 'reps',
+  icon: 'weight-lifter',
+  cameraTip: 'Phone at floor level, side-on, so you are visible from head to knees.',
+  cues: [
+    'Knees on a mat, hands just wider than shoulders',
+    'One straight line from your head to your knees',
+    'Lower your chest until elbows reach about 90°',
+    'Keep elbows about 45° from your body',
+    'Push the floor away',
+  ],
+  faults: { sag: 'Hips sagging', pike: 'Hips too high', partial: 'Not low enough' },
+  partialMsg: 'Lower your chest further, to about 90° at the elbow.',
+  isRest: (v) => v > 150,
+  isActive: (v) => v < 95,
+  progress: (v) => clamp01((160 - v) / 75),
+  read(p) {
+    const { side: s, vis } = pickSide(p, (s) => [s.sh, s.el, s.wr, s.hip, s.kn]);
+    if (vis < 0.35) return need('Turn side-on so your head, arms and knees are visible');
+    if (tiltFromVertical(p[s.sh], p[s.kn]) < 45) return need('Get onto your hands and knees, side-on to the camera');
+    const elbow = angleAt(p[s.sh], p[s.el], p[s.wr]);
+    const line = angleAt(p[s.sh], p[s.hip], p[s.kn]);
+    const faults: Fault[] = [];
+    if (line < 158) {
+      faults.push(
+        hipOffKneeLine(p, s) > 0
+          ? { id: 'sag', msg: 'Tighten your core, hips are sagging', joints: [s.hip] }
+          : { id: 'pike', msg: 'Lower your hips into a straight line', joints: [s.hip] },
+      );
+    }
+    return {
+      metric: elbow,
+      faults,
+      labels: [{ joint: s.el, value: elbow }, { joint: s.hip, value: line, tag: 'body' }],
+      downCue: 'Lower your chest',
+      upCue: 'Push up!',
+    };
+  },
+};
+
+export const sumoSquat: Exercise = {
+  id: 'sumosquat',
+  name: 'Sumo squat',
+  shortName: 'Sumo',
+  kind: 'reps',
+  icon: 'human-handsdown',
+  cameraTip: 'Face the camera with your whole body in frame. Wide stance, toes turned out.',
+  cues: [
+    'Feet wide, toes turned out about 45°',
+    'Hands together at your chest',
+    'Sit straight down between your heels',
+    'Push your knees out over your toes',
+    'Squeeze your glutes to stand',
+  ],
+  faults: { valgus: 'Knees caving in', lean: 'Leaning to one side', partial: 'Not deep enough' },
+  partialMsg: 'Sit lower, aim for thighs close to parallel.',
+  isRest: (v) => v > 160,
+  isActive: (v) => v < 110,
+  progress: (v) => clamp01((170 - v) / 65),
+  read(p) {
+    if (!allVisible(p, [11, 12, 13, 14, 15, 16], 0.25)) return need('Face the camera with your hips, knees and feet visible');
+    const kl = angleAt(p[11], p[13], p[15]);
+    const kr = angleAt(p[12], p[14], p[16]);
+    const knee = (kl + kr) / 2;
+    const faults: Fault[] = [];
+    if (knee < 145) {
+      const kneeW = Math.abs(p[13].x - p[14].x);
+      const ankleW = Math.abs(p[15].x - p[16].x);
+      if (kneeW < ankleW * 0.9) faults.push({ id: 'valgus', msg: 'Push your knees out', joints: [13, 14] });
+      if (allVisible(p, [5, 6]) && tiltFromVertical(mid(p[11], p[12]), mid(p[5], p[6])) > 15) {
+        faults.push({ id: 'lean', msg: 'Stay centered, chest tall', joints: [5, 6, 11, 12] });
+      }
+    }
+    return {
+      metric: knee,
+      faults,
+      labels: [{ joint: 13, value: kl }, { joint: 14, value: kr }],
+      downCue: 'Sit down between your heels',
+      upCue: 'Stand tall!',
+    };
+  },
+};
+
+export const gluteBridge: Exercise = {
+  id: 'bridge',
+  name: 'Glute bridge',
+  shortName: 'Bridge',
+  kind: 'reps',
+  icon: 'bridge',
+  cameraTip: 'Lie on your back side-on to the camera, phone at floor level, knees bent and feet flat.',
+  cues: [
+    'Lie on your back, knees bent, feet flat near your hips',
+    'Arms by your sides, palms down',
+    'Squeeze your glutes and lift your hips',
+    'Make one straight line from shoulders to knees',
+    'Lower slowly, one vertebra at a time',
+  ],
+  faults: { feet: 'Feet too far away', partial: 'Hips not high enough' },
+  partialMsg: 'Lift higher, until your shoulders, hips and knees are in one line.',
+  isRest: (v) => v < 145,
+  isActive: (v) => v > 162,
+  progress: (v) => clamp01((v - 130) / 35),
+  read(p) {
+    const { side: s, vis } = pickSide(p, (s) => [s.sh, s.hip, s.kn, s.an]);
+    if (vis < 0.35) return need('Lie side-on so your shoulders, hips and knees are visible');
+    if (tiltFromVertical(p[s.sh], p[s.hip]) < 50) return need('Lie on your back with your knees bent');
+    const hip = angleAt(p[s.sh], p[s.hip], p[s.kn]);
+    const knee = angleAt(p[s.hip], p[s.kn], p[s.an]);
+    const faults: Fault[] = [];
+    if (knee > 130) faults.push({ id: 'feet', msg: 'Walk your feet closer to your hips', joints: [s.kn, s.an] });
+    return { metric: hip, faults, labels: [{ joint: s.hip, value: hip, tag: 'hips' }], downCue: 'Lower slowly', upCue: 'Squeeze and lift!' };
+  },
+};
+
+export const tricepDip: Exercise = {
+  id: 'dip',
+  name: 'Chair dip',
+  shortName: 'Dip',
+  kind: 'reps',
+  icon: 'seat-recline-normal',
+  cameraTip: 'Use a sturdy chair. Side-on to the camera, with your arms, hips and legs in view.',
+  cues: [
+    'Hands on the chair edge behind you, fingers forward',
+    'Walk your feet out, knees bent to start',
+    'Bend your elbows straight back to about 90°',
+    'Keep your back close to the chair',
+    'Press up until your arms are straight',
+  ],
+  faults: { lean: 'Drifting away from the chair', partial: 'Not low enough' },
+  partialMsg: 'Bend your elbows further, to about 90°.',
+  isRest: (v) => v > 150,
+  isActive: (v) => v < 100,
+  progress: (v) => clamp01((165 - v) / 70),
+  read(p) {
+    const { side: s, vis } = pickSide(p, (s) => [s.sh, s.el, s.wr, s.hip]);
+    if (vis < 0.35) return need('Turn side-on so your arm and hips are visible');
+    if (p[s.wr].y < p[s.sh].y) return need('Put your hands on the chair edge behind you');
+    const elbow = angleAt(p[s.sh], p[s.el], p[s.wr]);
+    const faults: Fault[] = [];
+    if (tiltFromVertical(p[s.hip], p[s.sh]) > 28) faults.push({ id: 'lean', msg: 'Stay close to the chair, chest up', joints: [s.sh, s.hip] });
+    return { metric: elbow, faults, labels: [{ joint: s.el, value: elbow }], downCue: 'Bend your elbows back', upCue: 'Press up!' };
+  },
+};
+
+export const sideLunge: Exercise = {
+  id: 'sidelunge',
+  name: 'Side lunge',
+  shortName: 'Side lunge',
+  kind: 'reps',
+  icon: 'walk',
+  cameraTip: 'Face the camera with your whole body in frame. Alternate sides; both count.',
+  cues: [
+    'Start with feet wide, toes forward',
+    'Shift your hips to one side and bend that knee',
+    'Keep the other leg straight',
+    'Chest up, back flat',
+    'Push back to the middle',
+  ],
+  faults: { trail: 'Other leg bending', lean: 'Chest dropping', partial: 'Not deep enough' },
+  partialMsg: 'Sit deeper into the bent leg.',
+  isRest: (v) => v > 155,
+  isActive: (v) => v < 115,
+  progress: (v) => clamp01((165 - v) / 55),
+  read(p) {
+    if (!allVisible(p, [11, 12, 13, 14, 15, 16], 0.25)) return need('Face the camera with both legs visible');
+    const kl = angleAt(p[11], p[13], p[15]);
+    const kr = angleAt(p[12], p[14], p[16]);
+    const bent = Math.min(kl, kr);
+    const straight = Math.max(kl, kr);
+    const faults: Fault[] = [];
+    if (bent < 135) {
+      if (straight < 150) faults.push({ id: 'trail', msg: 'Keep the other leg straight', joints: kl < kr ? [14] : [13] });
+      if (allVisible(p, [5, 6]) && tiltFromVertical(mid(p[11], p[12]), mid(p[5], p[6])) > 30) {
+        faults.push({ id: 'lean', msg: 'Lift your chest', joints: [5, 6] });
+      }
+    }
+    return { metric: bent, faults, labels: [{ joint: 13, value: kl }, { joint: 14, value: kr }], downCue: 'Sit to the side', upCue: 'Push back!' };
+  },
+};
+
+export const wallSit: Exercise = {
+  id: 'wallsit',
+  name: 'Wall sit',
+  shortName: 'Wall sit',
+  kind: 'hold',
+  icon: 'wall',
+  cameraTip: 'Back against a wall, side-on to the camera, whole body visible. The timer runs while your thighs are near parallel.',
+  cues: [
+    'Back flat against the wall',
+    'Slide down until your knees are at about 90°',
+    'Knees over your ankles',
+    'Weight in your heels',
+    'Breathe steadily',
+  ],
+  faults: { high: 'Not low enough', lean: 'Back off the wall' },
+  read(p) {
+    const { side: s, vis } = pickSide(p, (s) => [s.sh, s.hip, s.kn, s.an]);
+    if (vis < 0.35) return need('Turn side-on so your hips, knees and ankles are visible');
+    const knee = angleAt(p[s.hip], p[s.kn], p[s.an]);
+    if (knee > 150) return need('Slide down the wall until your knees bend');
+    const faults: Fault[] = [];
+    if (knee > 118) faults.push({ id: 'high', msg: 'Slide lower, thighs toward parallel', joints: [s.kn] });
+    if (tiltFromVertical(p[s.hip], p[s.sh]) > 22) faults.push({ id: 'lean', msg: 'Keep your back flat on the wall', joints: [s.sh, s.hip] });
+    return { metric: knee, faults, labels: [{ joint: s.kn, value: knee }] };
+  },
+};
+
+export const highKnees: Exercise = {
+  id: 'highknees',
+  name: 'High knees',
+  shortName: 'High knees',
+  kind: 'reps',
+  icon: 'run-fast',
+  cameraTip: 'Face the camera with your whole body in frame. Each knee lift counts.',
+  armsOverhead: false,
+  cues: [
+    'Stand tall, core tight',
+    'Drive one knee up to hip height',
+    'Switch legs quickly, like running on the spot',
+    'Pump your arms',
+    'Land softly on the balls of your feet',
+  ],
+  faults: { lean: 'Leaning back', partial: 'Knees too low' },
+  partialMsg: 'Drive your knees up to hip height.',
+  isRest: (v) => v < 30,
+  isActive: (v) => v > 75,
+  progress: (v) => clamp01(v / 85),
+  read(p) {
+    if (!allVisible(p, [5, 6, 11, 12, 13, 14])) return need('Face the camera with your hips and knees visible');
+    const torso = dist(mid(p[5], p[6]), mid(p[11], p[12]));
+    if (torso <= 0) return need('Face the camera with your whole body visible');
+    const lift = (hip: Pt, kn: Pt) => clamp01(((hip.y - kn.y) / torso + 0.85) / 0.8);
+    const metric = 100 * Math.max(lift(p[11], p[13]), lift(p[12], p[14]));
+    const faults: Fault[] = [];
+    if (tiltFromVertical(mid(p[11], p[12]), mid(p[5], p[6])) > 20) faults.push({ id: 'lean', msg: 'Stay tall, don’t lean back', joints: [5, 6] });
+    return { metric, faults, labels: [], upCue: 'Knees up!' };
+  },
+};
+
+export const mountainClimber: Exercise = {
+  id: 'climber',
+  name: 'Mountain climber',
+  shortName: 'Climbers',
+  kind: 'reps',
+  icon: 'image-filter-hdr',
+  cameraTip: 'Phone at floor level, side-on, whole body visible. Each knee drive counts.',
+  cues: [
+    'Start in a high plank, hands under shoulders',
+    'Drive one knee toward your chest',
+    'Switch legs with a quick rhythm',
+    'Keep your hips level with your shoulders',
+    'Keep breathing',
+  ],
+  faults: { pike: 'Hips too high', partial: 'Knees not reaching' },
+  partialMsg: 'Bring your knee closer to your chest.',
+  isRest: (v) => v > 145,
+  isActive: (v) => v < 100,
+  progress: (v) => clamp01((160 - v) / 60),
+  read(p) {
+    const { side: s, vis } = pickSide(p, (s) => [s.sh, s.wr, s.hip]);
+    if (vis < 0.35 || !allVisible(p, [13, 14], 0.25)) return need('Turn side-on so your whole body is visible');
+    if (tiltFromVertical(p[s.sh], p[s.hip]) < 45) return need('Get into a high plank, side-on to the camera');
+    const hl = angleAt(p[5], p[11], p[13]);
+    const hr = angleAt(p[6], p[12], p[14]);
+    const torso = dist(p[s.sh], p[s.hip]);
+    const faults: Fault[] = [];
+    if (p[s.sh].y - p[s.hip].y > 0.3 * torso) faults.push({ id: 'pike', msg: 'Lower your hips to shoulder height', joints: [s.hip] });
+    return { metric: Math.min(hl, hr), faults, labels: [], upCue: 'Drive!' };
+  },
+};
+
+export const sidePlank: Exercise = {
+  id: 'sideplank',
+  name: 'Side plank',
+  shortName: 'Side plank',
+  kind: 'hold',
+  icon: 'format-italic',
+  cameraTip: 'Face the camera, phone at floor level, whole body visible. Switch sides between sets.',
+  cues: [
+    'Elbow under your shoulder',
+    'Stack your feet, or bend the bottom knee to make it easier',
+    'Lift your hips into a straight line',
+    'Keep your chest facing the camera',
+    'Breathe steadily',
+  ],
+  faults: { sag: 'Hips dropping', pike: 'Hips too high' },
+  read(p) {
+    const { side: s, vis } = pickSide(p, (s) => [s.sh, s.hip, s.an]);
+    if (vis < 0.35) return need('Face the camera so your whole body is visible');
+    if (tiltFromVertical(p[s.sh], p[s.an]) < 45) return need('Get into a side plank on your forearm');
+    const line = angleAt(p[s.sh], p[s.hip], p[s.an]);
+    const faults: Fault[] = [];
+    if (line < 160) {
+      faults.push(
+        hipOffLine(p, s) > 0
+          ? { id: 'sag', msg: 'Lift your hips up', joints: [s.hip] }
+          : { id: 'pike', msg: 'Lower your hips into a straight line', joints: [s.hip] },
+      );
+    }
+    return { metric: line, faults, labels: [{ joint: s.hip, value: line, tag: 'body' }] };
+  },
+};
+
+export const neckStretch: Exercise = {
+  id: 'neckstretch',
+  name: 'Neck side stretch',
+  shortName: 'Neck stretch',
+  kind: 'hold',
+  icon: 'head-sync-outline',
+  cameraTip: 'Sit or stand facing the camera with your head and shoulders in view. The timer runs while your head is tilted.',
+  view: 'upper',
+  cues: [
+    'Sit tall, shoulders relaxed and down',
+    'Slowly tilt one ear toward your shoulder',
+    'Keep looking straight ahead',
+    'Feel a gentle stretch, never pain',
+    'Switch sides between sets',
+  ],
+  faults: { reach: 'Not tilting far enough', shrug: 'Shoulder lifting' },
+  read(p) {
+    if (!allVisible(p, [5, 6]) || p[3].v < VISIBLE_EAR || p[4].v < VISIBLE_EAR) return need('Face the camera with your head and shoulders in view');
+    const tilt = tiltFromHorizontal(p[3], p[4]);
+    const faults: Fault[] = [];
+    if (tilt < 16) faults.push({ id: 'reach', msg: 'Tilt your ear toward your shoulder', joints: [3, 4] });
+    if (tiltFromHorizontal(p[5], p[6]) > 8) faults.push({ id: 'shrug', msg: 'Let both shoulders drop', joints: [5, 6] });
+    return { metric: tilt, faults, labels: [{ joint: 0, value: tilt, tag: 'tilt' }] };
+  },
+};
+
+export const shoulderShrug: Exercise = {
+  id: 'shrug',
+  name: 'Shoulder shrug & drop',
+  shortName: 'Shrugs',
+  kind: 'reps',
+  icon: 'human-greeting-variant',
+  cameraTip: 'Face the camera, sitting or standing, with your head and shoulders in view.',
+  view: 'upper',
+  cues: [
+    'Sit tall, arms relaxed',
+    'Lift both shoulders up toward your ears',
+    'Hold for a second',
+    'Roll them back and let them drop fully',
+    'Breathe out as they drop',
+  ],
+  faults: { uneven: 'Shoulders uneven', partial: 'Small shrug' },
+  partialMsg: 'Lift your shoulders higher, right up toward your ears.',
+  isRest: (v) => v < 30,
+  isActive: (v) => v > 70,
+  progress: (v) => clamp01(v / 80),
+  read(p, ctx) {
+    if (!allVisible(p, [5, 6]) || p[3].v < VISIBLE_EAR || p[4].v < VISIBLE_EAR) return need('Face the camera with your head and shoulders in view');
+    const sw = dist(p[5], p[6]);
+    if (sw <= 0) return need('Face the camera with your head and shoulders in view');
+    // Gap between ears and shoulders, in shoulder-widths. It shrinks when you shrug. The relaxed
+    // gap is learned from the largest recent value, so it adapts to each person and camera.
+    const gap = ((p[5].y + p[6].y) / 2 - (p[3].y + p[4].y) / 2) / sw;
+    ctx.shrugBase = Math.max(gap, (ctx.shrugBase ?? gap) * 0.998);
+    const metric = 100 * clamp01((ctx.shrugBase - gap) / (0.35 * ctx.shrugBase));
+    const faults: Fault[] = [];
+    if (metric > 40 && tiltFromHorizontal(p[5], p[6]) > 8) faults.push({ id: 'uneven', msg: 'Lift both shoulders evenly', joints: [5, 6] });
+    return { metric, faults, labels: [], downCue: 'Roll back and drop', upCue: 'Shoulders to ears' };
+  },
+};
+
+export const sideBend: Exercise = {
+  id: 'sidebend',
+  name: 'Standing side bend',
+  shortName: 'Side bend',
+  kind: 'reps',
+  icon: 'human-handsup',
+  cameraTip: 'Face the camera with your upper body and hips in view. Alternate sides; both count.',
+  view: 'upper',
+  armsOverhead: true,
+  cues: [
+    'Stand tall, feet hip-width apart',
+    'Reach one arm up and over your head',
+    'Bend sideways from your waist',
+    'Keep your hips still and chest facing forward',
+    'Come back to center and switch',
+  ],
+  faults: { partial: 'Small bend' },
+  partialMsg: 'Reach further over to the side.',
+  isRest: (v) => v < 6,
+  isActive: (v) => v > 15,
+  progress: (v) => clamp01(v / 20),
+  read(p) {
+    if (!allVisible(p, [5, 6, 11, 12])) return need('Face the camera with your shoulders and hips in view');
+    const bend = tiltFromVertical(mid(p[11], p[12]), mid(p[5], p[6]));
+    return { metric: bend, faults: [], labels: [{ joint: 6, value: bend, tag: 'bend' }], downCue: 'Back to center', upCue: 'Reach over' };
+  },
+};
+
+export const EXERCISES: Exercise[] = [
+  squat,
+  sumoSquat,
+  pushup,
+  kneePushup,
+  lunge,
+  sideLunge,
+  curl,
+  press,
+  tricepDip,
+  wallSit,
+  jumpingJack,
+  highKnees,
+  mountainClimber,
+  plank,
+  sidePlank,
+  gluteBridge,
+  posture,
+  chinTuck,
+  yRaise,
+  neckStretch,
+  shoulderShrug,
+  sideBend,
+];
+
+type Meta = Pick<Exercise, 'facing' | 'keyJoints' | 'level' | 'muscles' | 'stress'>;
+
+/** Camera setup per exercise (the facing that tracks best, joints that must be visible) plus difficulty and muscles. */
+const SETUP: Record<string, Meta> = {
+  squat: { facing: 'side', keyJoints: (s) => [s.sh, s.hip, s.kn, s.an], level: 1, muscles: 'Thighs, glutes', stress: ['knees'] },
+  sumosquat: { facing: 'front', keyJoints: [11, 12, 13, 14, 15, 16], level: 1, muscles: 'Inner thighs, glutes', stress: ['knees'] },
+  pushup: { facing: 'side', keyJoints: (s) => [s.sh, s.el, s.wr, s.hip, s.an], level: 2, muscles: 'Chest, arms, core', stress: ['wrists', 'shoulders'] },
+  kneepushup: { facing: 'side', keyJoints: (s) => [s.sh, s.el, s.wr, s.hip, s.kn], level: 1, muscles: 'Chest, arms', stress: ['wrists'] },
+  lunge: { facing: 'any', keyJoints: [11, 12, 13, 14, 15, 16], level: 2, muscles: 'Thighs, glutes, balance', stress: ['knees'] },
+  sidelunge: { facing: 'front', keyJoints: [11, 12, 13, 14, 15, 16], level: 2, muscles: 'Inner thighs, glutes, hips', stress: ['knees'] },
+  curl: { facing: 'any', keyJoints: (s) => [s.sh, s.el, s.wr], level: 1, muscles: 'Biceps' },
+  press: { facing: 'front', keyJoints: [5, 6, 7, 8, 9, 10], level: 1, muscles: 'Shoulders, arms', stress: ['shoulders'] },
+  dip: { facing: 'side', keyJoints: (s) => [s.sh, s.el, s.wr, s.hip], level: 2, muscles: 'Triceps, shoulders', stress: ['wrists', 'shoulders'] },
+  wallsit: { facing: 'side', keyJoints: (s) => [s.sh, s.hip, s.kn, s.an], level: 2, muscles: 'Thighs, endurance', stress: ['knees'] },
+  jack: { facing: 'front', keyJoints: [5, 6, 9, 10, 11, 12, 15, 16], level: 1, muscles: 'Full body, heart', stress: ['knees'] },
+  highknees: { facing: 'front', keyJoints: [5, 6, 11, 12, 13, 14], level: 2, muscles: 'Legs, heart', stress: ['knees'] },
+  climber: { facing: 'side', keyJoints: (s) => [s.sh, s.wr, s.hip, 13, 14], level: 3, muscles: 'Core, shoulders, heart', stress: ['wrists'] },
+  plank: { facing: 'side', keyJoints: (s) => [s.sh, s.hip, s.an], level: 2, muscles: 'Core', stress: ['wrists'] },
+  sideplank: { facing: 'any', keyJoints: (s) => [s.sh, s.hip, s.an], level: 3, muscles: 'Obliques, core', stress: ['shoulders'] },
+  bridge: { facing: 'side', keyJoints: (s) => [s.sh, s.hip, s.kn, s.an], level: 1, muscles: 'Glutes, lower back' },
+  posture: { facing: 'any', keyJoints: [0, 5, 6], level: 1, muscles: 'Neck, upper back' },
+  chintuck: { facing: 'side', keyJoints: (s) => [s.ear, s.sh], level: 1, muscles: 'Deep neck muscles' },
+  yraise: { facing: 'front', keyJoints: [5, 6, 9, 10], level: 1, muscles: 'Upper back, shoulders' },
+  neckstretch: { facing: 'front', keyJoints: [3, 4, 5, 6], level: 1, muscles: 'Neck, upper traps' },
+  shrug: { facing: 'front', keyJoints: [3, 4, 5, 6], level: 1, muscles: 'Shoulders, upper traps' },
+  sidebend: { facing: 'front', keyJoints: [5, 6, 11, 12], level: 1, muscles: 'Sides of the waist, back' },
 };
 for (const e of EXERCISES) Object.assign(e, SETUP[e.id]);
 

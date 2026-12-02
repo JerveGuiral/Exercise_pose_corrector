@@ -1,24 +1,33 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { BottomNav } from '../components/BottomNav';
 import { DemoCard } from '../components/DemoCard';
 import { ExerciseIcon } from '../components/ExerciseIcon';
+import { ExerciseSheet, targetLabel } from '../components/ExerciseSheet';
+import { ExerciseTile } from '../components/ExerciseTile';
+import { GiftReveal } from '../components/GiftReveal';
+import { type Gift, pendingGifts } from '../core/rewards';
+import { claimGift, useClaimedGifts } from '../services/gifts';
+import { pipLook } from '../services/pip';
+import { SessionCard, SessionSheet } from '../components/SessionCard';
 import { Mascot } from '../components/Mascot';
-import { Button, Caption, Chip, FadeSlideIn, GradientCard, ProgressRing, SectionHeader, Sheet, StatTile, Stepper } from '../components/ui';
+import { Caption, FadeSlideIn, GradientCard, PressableScale, ProgressRing, SectionHeader, StatTile } from '../components/ui';
+import { GOAL_GROUPS, GROUPS, nextFocus, tipOfDay, weekBalance } from '../core/insights';
 import { BADGES, type NextUp, badgeStats, computeStreak, isEarned, recommendNext, weekProgress } from '../core/habits';
 import { type PlanState, nextSession } from '../core/plans';
 import { ROUTINES, type Routine } from '../core/routines';
-import { EXERCISES, type Exercise, type ExerciseKind, exerciseById, kindLabel } from '../core/exercises';
+import { EXERCISES, type Exercise, exerciseById, kindLabel } from '../core/exercises';
 import { type SessionRecord, type WorkoutSettings, displayName, resolveSettings, withExerciseTargets } from '../core/models';
 import { useNav } from '../navigation';
 import { loadHistory, loadPlan, loadScans } from '../services/storage';
 import type { ScanRecord } from '../core/postureScan';
 import { levelFor, nextAccessory, pipSays, totalXp } from '../core/xp';
 import { C, CATEGORY, type Category, R, S, SHADOW, T, categoryOf, scoreColor, tabular, tintFor, themed } from '../theme';
-import { Text } from '../components/Text';
+import { Text, TextInput } from '../components/Text';
+import { prefsFromProfile, rankExercises, rankSessions } from '../core/personalize';
+import type { Session } from '../core/sessions';
 
 const WEEK_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
@@ -33,40 +42,31 @@ function greeting(now = new Date()): string {
   return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
 }
 
-type Filter = 'all' | Category;
 type IconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
-const FILTERS: ReadonlyArray<{ id: Filter; label: string; icon: IconName }> = [
-  { id: 'all', label: 'All', icon: 'view-grid-outline' },
-  { id: 'strength', label: CATEGORY.strength.label, icon: CATEGORY.strength.icon as IconName },
-  { id: 'posture', label: CATEGORY.posture.label, icon: CATEGORY.posture.icon as IconName },
-  { id: 'core', label: CATEGORY.core.label, icon: CATEGORY.core.icon as IconName },
-  { id: 'cardio', label: CATEGORY.cardio.label, icon: CATEGORY.cardio.icon as IconName },
-];
-
-/** Small icon for how an exercise is measured: reps, a timed hold, or a live check. */
-const KIND_ICON: Record<ExerciseKind, IconName> = { reps: 'repeat', hold: 'timer-outline', monitor: 'eye-outline' };
-
-/** "3 × 10 reps", "3 × 30 s" or "15 min" for this exercise's current targets. */
-function targetLabel(e: Exercise, all: WorkoutSettings): string {
-  const t = resolveSettings(all, e.id);
-  if (e.kind === 'reps') return `${t.sets} × ${t.targetReps} reps`;
-  if (e.kind === 'hold') return `${t.sets} × ${t.holdSeconds} s`;
-  return `${t.monitorMinutes} min`;
-}
 
 export function HomeScreen() {
   const nav = useNav();
   const { profile, settings } = nav;
   const [history, setHistory] = useState<SessionRecord[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [picked, setPicked] = useState<Exercise | null>(null);
-  const [filter, setFilter] = useState<Filter>('all');
+  const [pickedSession, setPickedSession] = useState<Session | null>(null);
+  const { width } = useWindowDimensions();
+  const prefs = useMemo(() => prefsFromProfile(profile), [profile]);
+  const sessions = useMemo(() => rankSessions(prefs), [prefs]);
 
   const [plan, setPlan] = useState<PlanState | null>(null);
   const [lastScan, setLastScan] = useState<ScanRecord | null>(null);
   const refresh = useCallback(() => {
-    loadHistory().then(setHistory);
-    loadPlan().then(setPlan);
-    loadScans().then((l) => setLastScan(l[0] ?? null));
+    // One batched update instead of three separate re-renders.
+    Promise.all([loadHistory(), loadPlan(), loadScans()])
+      .then(([h, p, scans]) => {
+        setHistory(h);
+        setPlan(p);
+        setLastScan(scans[0] ?? null);
+        setLoaded(true);
+      })
+      .catch(() => setLoaded(true));
   }, []);
   useEffect(refresh, [refresh, nav.route]);
 
@@ -83,9 +83,9 @@ export function HomeScreen() {
         run: { routine: { id: `plan-${plan!.templateId}-${ps.index}`, title: ps.title, why: '', steps: ps.steps }, plan: true },
       };
     }
-    const r = recommendNext(history, profile.goal);
+    const r = recommendNext(history, profile.goal, Date.now(), prefs.avoid);
     return r.routine ? { ...r, run: { routine: ROUTINES[r.routine] } } : r;
-  }, [history, profile.goal, plan]);
+  }, [history, profile.goal, plan, prefs.avoid]);
   const startNext = () =>
     nav.push({ name: 'workout', exerciseId: next.exerciseId, run: next.run ? { ...next.run, index: 0 } : undefined });
   const stats = useMemo(() => badgeStats(history), [history]);
@@ -95,6 +95,25 @@ export function HomeScreen() {
   const scanDue = !lastScan || Date.now() - new Date(lastScan.date).getTime() > 7 * 864e5;
   const lvl = useMemo(() => levelFor(totalXp(history)), [history]);
   const unlock = nextAccessory(lvl.level);
+  // Milestone gifts: shown one at a time, a moment after the screen has settled.
+  const claimed = useClaimedGifts();
+  const pending = useMemo(() => (loaded ? pendingGifts(lvl.level, stats.bestStreak, claimed) : []), [loaded, lvl.level, stats.bestStreak, claimed]);
+  const [gift, setGift] = useState<Gift | null>(null);
+  useEffect(() => {
+    if (gift || !pending.length) return;
+    const t = setTimeout(() => setGift(pending[0]), 700);
+    return () => clearTimeout(t);
+  }, [pending, gift]);
+  const finishGift = async (g: Gift, wear: boolean) => {
+    if (wear && g.reward.kind === 'color') nav.updateProfile({ ...profile, avatar: g.reward.value });
+    if (wear && g.reward.kind === 'outfit') {
+      const cur = pipLook();
+      const v = g.reward.value;
+      nav.updateProfile({ ...profile, look: { ...cur, ...(v === 'shades' ? { shades: true } : v === 'cape' ? { cape: true } : { head: v === 'crown' ? 'crown' : 'star' }) } });
+    }
+    setGift(null);
+    await claimGift(g.id);
+  };
   const talk = pipSays({
     sessions: history.length,
     streak: streak.days,
@@ -108,10 +127,21 @@ export function HomeScreen() {
   const recentScores = history.slice(0, 10).map((r) => r.score).filter((x): x is number => x != null);
   const avg = recentScores.length ? Math.round(recentScores.reduce((a, b) => a + b, 0) / recentScores.length) : null;
 
-  const visibleExercises = filter === 'all' ? EXERCISES : EXERCISES.filter((e) => categoryOf(e.id) === filter);
+  const picks = useMemo(() => rankExercises(prefs).slice(0, 6), [prefs]);
+  const tip = tipOfDay();
+  const balance = useMemo(() => weekBalance(history), [history]);
+  const focus = useMemo(
+    () => nextFocus(balance, { groups: [...new Set(prefs.goals.flatMap((g) => GOAL_GROUPS[g] ?? []))], avoid: prefs.avoid, level: prefs.level + 1 }),
+    [balance, prefs],
+  );
+  const focusLabel = GROUPS.find((g) => g.id === focus.group)!.label;
+  const startSession = (x: Session) => {
+    setPickedSession(null);
+    nav.push({ name: 'workout', exerciseId: x.steps[0].exerciseId, run: { routine: x, index: 0 } });
+  };
   const rows: Exercise[][] = [];
-  for (let i = 0; i < visibleExercises.length; i += 2) {
-    rows.push(visibleExercises.slice(i, i + 2));
+  for (let i = 0; i < picks.length; i += 2) {
+    rows.push(picks.slice(i, i + 2));
   }
 
   return (
@@ -199,6 +229,49 @@ export function HomeScreen() {
           </GradientCard>
         </FadeSlideIn>
 
+        <FadeSlideIn delay={25}>
+          <View style={{ gap: S.sm }}>
+            <View style={s.sectionTitleRow}>
+              <Caption icon="play-box-multiple-outline">Sessions for you</Caption>
+              <Text style={s.sectionHint}>{sessions.length} guided</Text>
+            </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              decelerationRate="fast"
+              snapToInterval={Math.min(232, width * 0.64) + S.md}
+              contentContainerStyle={s.carousel}
+              style={s.carouselBleed}
+            >
+              {sessions.map((x) => (
+                <SessionCard key={x.id} session={x} width={Math.min(232, width * 0.64)} onPress={() => setPickedSession(x)} />
+              ))}
+            </ScrollView>
+          </View>
+        </FadeSlideIn>
+
+        <FadeSlideIn delay={28}>
+          <GradientCard from={C.lemon} to={C.peach} style={s.tipCard}>
+            <View style={s.tipHead}>
+              <View style={s.tipIcon}>
+                <MaterialCommunityIcons name={tip.icon as IconName} size={22} color={C.xpOn} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.tipCaption}>TIP OF THE DAY</Text>
+                <Text style={s.tipTitle}>{tip.title}</Text>
+              </View>
+            </View>
+            <Text style={s.tipBody}>{tip.text}</Text>
+            <PressableScale onPress={() => setPicked(exerciseById(tip.exerciseId))} style={s.tipTry} accessibilityLabel={`Try ${exerciseById(tip.exerciseId).name}`}>
+              <GradientCard from={tintFor(tip.exerciseId).grad[0]} to={tintFor(tip.exerciseId).grad[1]} style={s.tipTryIcon} bubbles={false}>
+                <ExerciseIcon id={tip.exerciseId} size={22} color="#FFFFFF" />
+              </GradientCard>
+              <Text style={s.tipTryText}>Try {exerciseById(tip.exerciseId).name}</Text>
+              <MaterialCommunityIcons name="arrow-right" size={18} color={C.text} />
+            </PressableScale>
+          </GradientCard>
+        </FadeSlideIn>
+
         <FadeSlideIn delay={30}>
           <Pressable
             onPress={() => nav.push({ name: 'focus' })}
@@ -276,6 +349,44 @@ export function HomeScreen() {
           </View>
         </FadeSlideIn>
 
+        <FadeSlideIn delay={70}>
+          <View style={s.bodyCard}>
+            <View style={s.sectionTitleRow}>
+              <Caption icon="human">Your body this week</Caption>
+              <Text style={s.sectionHint}>sessions per area</Text>
+            </View>
+            <View style={s.bodyGrid}>
+              {GROUPS.map((g) => {
+                const n = balance[g.id];
+                const color = n >= 2 ? C.good : n === 1 ? C.accent : C.panel3;
+                return (
+                  <View key={g.id} style={s.bodyItem} accessible accessibilityLabel={`${g.label}: ${n} session${n === 1 ? '' : 's'} this week`}>
+                    <ProgressRing progress={Math.min(1, n / 3)} size={46} stroke={5} color={color} track={C.panel2}>
+                      <MaterialCommunityIcons name={g.icon as IconName} size={20} color={n ? C.link : C.muted} />
+                    </ProgressRing>
+                    <Text style={s.bodyLabel} numberOfLines={1}>
+                      {g.label}
+                    </Text>
+                    <Text style={[s.bodyCount, tabular, !n && { color: C.muted }]}>{n}</Text>
+                  </View>
+                );
+              })}
+            </View>
+            <PressableScale onPress={() => setPicked(exerciseById(focus.exerciseId))} style={s.focusNext} scaleTo={0.97} accessibilityLabel={`Balance your week: try ${exerciseById(focus.exerciseId).name} for your ${focusLabel}`}>
+              <GradientCard from={tintFor(focus.exerciseId).grad[0]} to={tintFor(focus.exerciseId).grad[1]} style={s.focusNextIcon} bubbles={false}>
+                <ExerciseIcon id={focus.exerciseId} size={26} color="#FFFFFF" />
+              </GradientCard>
+              <View style={{ flex: 1 }}>
+                <Text style={s.focusNextCaption}>BALANCE YOUR WEEK</Text>
+                <Text style={s.focusNextText}>
+                  Your {focusLabel.toLowerCase()} could use some love. Try {exerciseById(focus.exerciseId).name}.
+                </Text>
+              </View>
+              <MaterialCommunityIcons name="chevron-right" size={22} color={C.muted} />
+            </PressableScale>
+          </View>
+        </FadeSlideIn>
+
         <FadeSlideIn delay={80}>
           <View style={{ gap: S.sm }}>
             <SectionHeader title={`Badges · ${earnedCount}/${BADGES.length}`} icon="medal-outline" iconColor={C.lemonInk} />
@@ -316,62 +427,41 @@ export function HomeScreen() {
         </FadeSlideIn>
 
         <FadeSlideIn delay={110}>
-          <View style={s.sectionHeader}>
-            <Caption icon="dumbbell">All exercises</Caption>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.filterRow}>
-              {FILTERS.map((f) => (
-                <Chip
-                  key={f.id}
-                  label={f.label}
-                  icon={f.icon}
-                  selected={filter === f.id}
-                  onPress={() => setFilter(f.id)}
-                  accessibilityLabel={f.id === 'all' ? 'Show all exercises' : `Show ${f.label.toLowerCase()} exercises`}
-                />
-              ))}
-            </ScrollView>
+          <View style={s.sectionTitleRow}>
+            <Caption icon="heart-outline">Picked for you</Caption>
+            <Pressable onPress={() => nav.push({ name: 'library' })} hitSlop={10} accessibilityRole="button" accessibilityLabel={`See all ${EXERCISES.length} exercises`}>
+              <Text style={s.seeAll}>See all</Text>
+            </Pressable>
           </View>
         </FadeSlideIn>
 
-        <FadeSlideIn delay={160}>
-          <View style={s.grid}>
-            {rows.map((pair, idx) => (
-              <View key={idx} style={s.gridRow}>
-                {pair.map((e) => (
-                  <Pressable
-                    key={e.id}
-                    onPress={() => setPicked(e)}
-                    style={({ pressed }) => [s.tile, pressed && { transform: [{ scale: 0.96 }], backgroundColor: tintFor(e.id).bg }]}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${e.name}, ${tintFor(e.id).label}, ${targetLabel(e, settings)}`}
-                  >
-                    <View style={s.tileTop}>
-                      <View style={[s.tileIcon, { backgroundColor: tintFor(e.id).solid }]}>
-                        <ExerciseIcon id={e.id} size={32} color={C.accentInk} />
-                      </View>
-                      <View style={[s.kindBadge, { backgroundColor: tintFor(e.id).bg }]}>
-                        <MaterialCommunityIcons name={tintFor(e.id).icon as IconName} size={12} color={tintFor(e.id).ink} />
-                        <Text style={[s.kindText, { color: tintFor(e.id).ink }]}>{tintFor(e.id).label}</Text>
-                      </View>
-                    </View>
-                    <View style={{ gap: 3 }}>
-                      <Text style={s.tileTitle} numberOfLines={1}>
-                        {e.name}
-                      </Text>
-                      <View style={s.tileSubRow}>
-                        <MaterialCommunityIcons name={KIND_ICON[e.kind]} size={14} color={C.muted} />
-                        <Text style={s.tileSub} numberOfLines={1}>
-                          {targetLabel(e, settings)}
-                        </Text>
-                      </View>
-                    </View>
-                  </Pressable>
-                ))}
-                {pair.length === 1 && <View style={s.tileSpacer} />}
-              </View>
+        <View style={s.grid}>
+          {rows.map((pair, idx) => (
+            <View key={pair.map((e) => e.id).join('-')} style={s.gridRow}>
+              {pair.map((e, j) => (
+                <FadeSlideIn key={e.id} delay={Math.min(140 + (idx * 2 + j) * 40, 380)} style={{ flex: 1 }}>
+                  <ExerciseTile exercise={e} target={targetLabel(e, settings)} forYou onPress={() => setPicked(e)} />
+                </FadeSlideIn>
+              ))}
+              {pair.length === 1 && <View style={s.tileSpacer} />}
+            </View>
+          ))}
+        </View>
+
+        <PressableScale onPress={() => nav.push({ name: 'library' })} style={s.allBtn} accessibilityLabel={`See all ${EXERCISES.length} exercises and sessions`}>
+          <View style={s.allIcons}>
+            {EXERCISES.filter((e) => !picks.includes(e)).slice(0, 4).map((e, i) => (
+              <GradientCard key={e.id} from={tintFor(e.id).grad[0]} to={tintFor(e.id).grad[1]} style={[s.allIcon, { marginLeft: i ? -10 : 0 }]} bubbles={false}>
+                <ExerciseIcon id={e.id} size={20} color="#FFFFFF" />
+              </GradientCard>
             ))}
           </View>
-        </FadeSlideIn>
+          <View style={{ flex: 1 }}>
+            <Text style={s.allTitle}>See all {EXERCISES.length} exercises</Text>
+            <Text style={s.allSub}>Search by name or body part · {sessions.length} guided sessions</Text>
+          </View>
+          <MaterialCommunityIcons name="arrow-right" size={22} color={C.link} />
+        </PressableScale>
       </ScrollView>
 
       <ExerciseSheet
@@ -383,78 +473,11 @@ export function HomeScreen() {
         }}
       />
 
-      <BottomNav active="home" />
-    </SafeAreaView>
-  );
-}
+      <SessionSheet session={pickedSession} onClose={() => setPickedSession(null)} onStart={startSession} />
 
-function ExerciseSheet({ exercise: e, onClose, onStart }: { exercise: Exercise | null; onClose: () => void; onStart: (e: Exercise) => void }) {
-  const { settings, updateSettings } = useNav();
-  if (!e) return null;
-  const t = resolveSettings(settings, e.id);
-  const setTarget = (patch: Parameters<typeof withExerciseTargets>[2]) => updateSettings(withExerciseTargets(settings, e.id, patch));
-  return (
-    <Sheet visible onClose={onClose}>
-        <View style={s.sheetHead}>
-          <View style={[s.sheetIcon, { backgroundColor: tintFor(e.id).solid }]}>
-            <ExerciseIcon id={e.id} size={34} color={C.accentInk} />
-          </View>
-          <View style={{ flex: 1, gap: 4 }}>
-            <Text style={s.sheetTitle}>{e.name}</Text>
-            <View style={[s.goalBadge, { backgroundColor: tintFor(e.id).bg }]}>
-              <MaterialCommunityIcons name={tintFor(e.id).icon as IconName} size={13} color={tintFor(e.id).ink} />
-              <Text style={[s.goalBadgeTxt, { color: tintFor(e.id).ink }]}>
-                {tintFor(e.id).label} · {kindLabel(e.kind)} · {targetLabel(e, settings)}
-              </Text>
-            </View>
-          </View>
-          <Pressable onPress={onClose} hitSlop={10} style={s.closeBtn} accessibilityRole="button" accessibilityLabel="Close">
-            <MaterialCommunityIcons name="close" size={20} color={C.muted} />
-          </Pressable>
-        </View>
-        <ScrollView style={{ maxHeight: 460 }} contentContainerStyle={{ gap: 14 }} showsVerticalScrollIndicator={false}>
-          <View style={{ gap: 8 }}>
-            <Caption icon="play-circle-outline">How to do it</Caption>
-            <DemoCard exerciseId={e.id} height={180} />
-          </View>
-          {e.kind !== 'monitor' && (
-            <View style={s.targets}>
-              <View style={s.targetRow}>
-                <Text style={s.targetLabel}>{e.kind === 'reps' ? 'Reps per set' : 'Hold (sec)'}</Text>
-                {e.kind === 'reps' ? (
-                  <Stepper label={`${e.name} reps per set`} value={t.targetReps} min={1} max={100} onChange={(v) => setTarget({ targetReps: v })} />
-                ) : (
-                  <Stepper label={`${e.name} hold seconds`} value={t.holdSeconds} min={5} max={600} step={5} onChange={(v) => setTarget({ holdSeconds: v })} />
-                )}
-              </View>
-              <View style={s.targetRow}>
-                <Text style={s.targetLabel}>Sets</Text>
-                <Stepper label={`${e.name} sets`} value={t.sets} min={1} max={10} onChange={(v) => setTarget({ sets: v })} />
-              </View>
-            </View>
-          )}
-          <View style={s.tip}>
-            <MaterialCommunityIcons name="camera-outline" size={20} color={C.link} style={{ marginTop: 1 }} />
-            <View style={{ flex: 1, gap: 2 }}>
-              <Caption color={C.link}>Camera setup</Caption>
-              <Text style={s.tipText}>{e.cameraTip}</Text>
-            </View>
-          </View>
-          <View style={{ gap: 8 }}>
-            <Caption icon="lightbulb-on-outline">Key form cues</Caption>
-            {e.cues.slice(0, 3).map((c) => (
-              <View key={c} style={s.cue}>
-                <MaterialCommunityIcons name="check-circle-outline" size={17} color={C.good} style={{ marginTop: 2 }} />
-                <Text style={s.cueText}>{c}</Text>
-              </View>
-            ))}
-          </View>
-        </ScrollView>
-        <View style={s.sheetActions}>
-          <Button label="Cancel" variant="outline" onPress={onClose} style={{ flex: 1 }} />
-          <Button label="Open camera" icon="play" onPress={() => onStart(e)} style={{ flex: 1.6 }} />
-        </View>
-    </Sheet>
+      <GiftReveal gift={gift} avatar={profile.avatar} haptics={settings.haptics} onClaim={(g) => finishGift(g, false)} onWear={(g) => finishGift(g, true)} />
+
+    </SafeAreaView>
   );
 }
 
@@ -510,32 +533,47 @@ const s = themed(() => StyleSheet.create({
   filterRow: { flexDirection: 'row', gap: 8, paddingRight: 16 },
   grid: { gap: 12 },
   gridRow: { flexDirection: 'row', gap: 12 },
-  tile: {
-    flex: 1,
-    minHeight: 138,
-    backgroundColor: C.panel,
-    borderRadius: R.xl,
-    borderWidth: 1,
-    borderColor: C.line,
-    padding: 14,
-    justifyContent: 'space-between',
-    gap: 12,
-    overflow: 'hidden',
-    ...SHADOW.sm,
-  },
   tileSpacer: { flex: 1 },
-  tileTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  tileIcon: { width: 54, height: 54, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
-  tileSubRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  kindBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: R.pill, paddingHorizontal: 8, paddingVertical: 4 },
-  kindText: { fontSize: 11, fontWeight: '800' },
-  tileTitle: { color: C.text, fontSize: 16, fontWeight: '800' },
-  tileSub: { color: C.muted, fontSize: 13, fontWeight: '700', flexShrink: 1 },
+  seeAll: { color: C.link, fontSize: 14, fontWeight: '900' },
+  allBtn: { flexDirection: 'row', alignItems: 'center', gap: S.md, backgroundColor: C.panel, borderRadius: R.xl, borderWidth: 2, borderColor: C.accentSoft, padding: S.md, ...SHADOW.sm },
+  allIcons: { flexDirection: 'row' },
+  allIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: C.panel },
+  allTitle: { color: C.text, fontSize: 15.5, fontWeight: '900' },
+  allSub: { color: C.muted, fontSize: 12.5, marginTop: 1 },
+  tipCard: { padding: S.lg, gap: S.sm, borderRadius: R.xxl },
+  tipHead: { flexDirection: 'row', alignItems: 'center', gap: S.md },
+  tipIcon: { width: 44, height: 44, borderRadius: R.md, backgroundColor: C.xp, alignItems: 'center', justifyContent: 'center' },
+  tipCaption: { ...T.caption, color: C.lemonInk },
+  tipTitle: { color: C.text, fontSize: 17, fontWeight: '900' },
+  tipBody: { color: C.text, fontSize: 14, lineHeight: 20, fontWeight: '600' },
+  tipTry: { flexDirection: 'row', alignItems: 'center', gap: 10, alignSelf: 'flex-start', backgroundColor: C.panel, borderRadius: R.pill, paddingLeft: 5, paddingRight: 14, paddingVertical: 5, marginTop: 4, ...SHADOW.sm },
+  tipTryIcon: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  tipTryText: { color: C.text, fontSize: 14, fontWeight: '800' },
+  bodyCard: { backgroundColor: C.panel, borderRadius: R.xl, borderWidth: 1, borderColor: C.line, padding: S.lg, gap: S.md, ...SHADOW.sm },
+  bodyGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: S.md },
+  bodyItem: { width: '33.33%', alignItems: 'center', gap: 4 },
+  bodyLabel: { color: C.text, fontSize: 12, fontWeight: '800' },
+  bodyCount: { color: C.link, fontSize: 13, fontWeight: '900', marginTop: -2 },
+  focusNext: { flexDirection: 'row', alignItems: 'center', gap: S.md, backgroundColor: C.panel2, borderRadius: R.lg, padding: S.md },
+  focusNextIcon: { width: 44, height: 44, borderRadius: R.md, alignItems: 'center', justifyContent: 'center' },
+  focusNextCaption: { ...T.caption, color: C.link },
+  focusNextText: { color: C.text, fontSize: 13.5, lineHeight: 19, fontWeight: '700' },
   targets: { backgroundColor: C.panel2, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 6 },
   targetRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 4 },
   targetLabel: { color: C.text, fontSize: 15, fontWeight: '700' },
   sheetHead: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
-  sheetIcon: { width: 56, height: 56, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  sheetIcon: { width: 60, height: 60, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  metaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  metaChip: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.panel2, borderRadius: R.pill, paddingHorizontal: 10, paddingVertical: 6 },
+  metaText: { color: C.text, fontSize: 12.5, fontWeight: '800' },
+  sectionTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  sectionHint: { color: C.muted, fontSize: 12.5, fontWeight: '800' },
+  carouselBleed: { marginHorizontal: -16 },
+  carousel: { gap: S.md, paddingHorizontal: 16, paddingVertical: 6 },
+  search: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.panel, borderRadius: R.lg, borderWidth: 1, borderColor: C.line, paddingHorizontal: 14, minHeight: 48, ...SHADOW.sm },
+  searchInput: { flex: 1, color: C.text, fontSize: 15, fontWeight: '700', paddingVertical: 10 },
+  noResults: { alignItems: 'center', gap: S.sm, paddingVertical: S.xl },
+  noResultsText: { color: C.muted, fontSize: 14, textAlign: 'center', lineHeight: 20, maxWidth: 280 },
   sheetTitle: { color: C.text, fontSize: 21, fontWeight: '900' },
   goalBadge: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: R.pill, paddingHorizontal: 9, paddingVertical: 4 },
   goalBadgeTxt: { fontSize: 12, fontWeight: '800' },

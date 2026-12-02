@@ -1,12 +1,12 @@
-/** Pip's current outfit, shared by every screen that shows the mascot. */
-import type { SessionRecord } from '../core/models';
-import { type Accessory, accessoryFor, levelFor, totalXp } from '../core/xp';
+/** Pip's current look, shared by every screen that shows the mascot. */
+import { type Look, defaultLook, sanitizeLook } from '../core/wardrobe';
+import { claimedGifts } from './gifts';
 
-let current: Accessory = 'band';
+let chosen: Look | null = null;
 
-export const pipAccessory = (): Accessory => current;
-
-/** Recompute from history (call after loading or saving sessions). */
-export function updatePip(history: SessionRecord[]): void {
-  current = accessoryFor(levelFor(totalXp(history)).level);
+/** Set from the profile whenever it loads or changes (null = wear everything unlocked). */
+export function setPipLook(l: Look | null | undefined): void {
+  chosen = l ?? null;
 }
+
+export const pipLook = (): Look => (chosen ? sanitizeLook(chosen, claimedGifts()) : defaultLook(claimedGifts()));

@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Share, StyleS
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Mascot } from '../components/Mascot';
+import { KeyboardSafe } from '../components/KeyboardSafe';
 import { Button, Caption, Card, ConfirmModal, EmptyState, FadeSlideIn, Header } from '../components/ui';
 import type { AvatarStyle } from '../core/models';
 import { normalizeCode } from '../core/sync';
@@ -68,7 +69,8 @@ export function ChallengesScreen() {
           />
         </View>
       ) : (
-        <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={false} onRefresh={refresh} />}>
+        <KeyboardSafe>
+        <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={false} onRefresh={refresh} />}>
           <FadeSlideIn>
             <View style={s.rule}>
               <MaterialCommunityIcons name="check-decagram" size={22} color={C.link} />
@@ -106,6 +108,7 @@ export function ChallengesScreen() {
 
           {error && <Text style={s.error}>{error}</Text>}
         </ScrollView>
+        </KeyboardSafe>
       )}
     </SafeAreaView>
   );

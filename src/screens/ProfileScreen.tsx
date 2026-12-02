@@ -1,38 +1,27 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import React, { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { BottomNav } from '../components/BottomNav';
 import { Mascot } from '../components/Mascot';
-import { Button, Caption, Card, FadeSlideIn, StatTile } from '../components/ui';
+import { Button, Caption, Card, FadeSlideIn, GradientCard, StatTile } from '../components/ui';
+import { badgeStats } from '../core/habits';
+import { GOAL_OPTIONS, LEVEL_OPTIONS, prefsFromProfile } from '../core/personalize';
+import { GIFTS, currentTitle, earned, triggerLabel } from '../core/rewards';
+import { levelFor, totalXp } from '../core/xp';
+import { useClaimedGifts } from '../services/gifts';
 import { exerciseById } from '../core/exercises';
-import { type AvatarStyle, type FitnessGoal, type SessionRecord, type UserProfile, computeBmi } from '../core/models';
+import { type SessionRecord, computeBmi } from '../core/models';
 import { useNav } from '../navigation';
 import { useUser } from '../services/cloud';
 import { loadHistory } from '../services/storage';
 import { C, SHADOW, scoreColor, themed } from '../theme';
-import { Text, TextInput } from '../components/Text';
-
-const GOALS: ReadonlyArray<{ id: FitnessGoal; label: string; icon: React.ComponentProps<typeof MaterialCommunityIcons>['name'] }> = [
-  { id: 'posture', label: 'Improve Posture', icon: 'human-handsup' },
-  { id: 'strength', label: 'Build Strength', icon: 'dumbbell' },
-  { id: 'active', label: 'Stay Active', icon: 'run' },
-  { id: 'flexibility', label: 'Mobility & Core', icon: 'yoga' },
-];
-
-const AVATARS: ReadonlyArray<{ id: AvatarStyle; label: string; swatch: string }> = [
-  { id: 'teal', label: 'Mint', swatch: '#14B8A6' },
-  { id: 'coral', label: 'Coral', swatch: '#FB7185' },
-  { id: 'sky', label: 'Sky', swatch: '#38BDF8' },
-  { id: 'amber', label: 'Sunny', swatch: '#F59E0B' },
-];
+import { Text } from '../components/Text';
 
 export function ProfileScreen() {
   const nav = useNav();
-  const { profile, updateProfile } = nav;
+  const { profile } = nav;
   const [history, setHistory] = useState<SessionRecord[]>([]);
-  const [editing, setEditing] = useState(false);
   const user = useUser();
 
   useEffect(() => {
@@ -43,28 +32,86 @@ export function ProfileScreen() {
   const totalReps = history.filter((r) => exerciseById(r.exerciseId).kind === 'reps').reduce((a, r) => a + r.amount, 0);
   const scores = history.map((r) => r.score).filter((x): x is number => x != null);
   const avgScore = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
-  const goalInfo = GOALS.find((g) => g.id === profile.goal) ?? GOALS[0];
+  const prefs = prefsFromProfile(profile);
+  const claimed = useClaimedGifts();
+  const title = currentTitle(claimed);
+  const lvl = levelFor(totalXp(history));
+  const best = badgeStats(history).bestStreak;
+  const nextGift = GIFTS.filter((g) => !claimed.includes(g.id) && !earned(g, lvl.level, best)).sort((a, b) => (a.trigger.kind === 'level' ? a.trigger.n * 3 : a.trigger.n) - (b.trigger.kind === 'level' ? b.trigger.n * 3 : b.trigger.n))[0];
 
   return (
     <SafeAreaView style={s.screen} edges={['top', 'left', 'right']}>
       <View style={s.top}>
         <Text style={s.title}>Profile</Text>
-        <Button label="Edit" icon="pencil-outline" variant="outline" onPress={() => setEditing(true)} style={s.editBtn} />
+        <Button label="Edit" icon="pencil-outline" variant="outline" onPress={() => nav.push({ name: 'editProfile' })} style={s.editBtn} />
       </View>
 
       <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
         <FadeSlideIn delay={20}>
-          <Card style={s.profileCard}>
-            <Mascot size={82} mood="happy" theme={profile.avatar} />
+          <GradientCard from={C.pipFrom} to={C.pipTo} style={s.profileCard}>
+            <Pressable onPress={() => nav.push({ name: 'wardrobe' })} accessibilityRole="button" accessibilityLabel="Dress up Pip" style={{ alignItems: 'center' }}>
+              <Mascot size={92} mood="happy" theme={profile.avatar} />
+              <View style={s.dressBadge}>
+                <MaterialCommunityIcons name="hanger" size={14} color={C.accentInk} />
+              </View>
+            </Pressable>
             <Text style={s.name}>{profile.name.trim() || 'Add your name'}</Text>
-            <View style={s.goalPill}>
-              <MaterialCommunityIcons name={goalInfo.icon} size={15} color={C.link} />
-              <Text style={s.goalText}>{goalInfo.label}</Text>
+            {title && (
+              <View style={s.titlePill}>
+                <MaterialCommunityIcons name="medal" size={14} color={C.xpOn} />
+                <Text style={s.titleText}>{title}</Text>
+              </View>
+            )}
+            <View style={s.goalWrap}>
+              {prefs.goals.map((g) => {
+                const o = GOAL_OPTIONS.find((x) => x.id === g)!;
+                return (
+                  <View key={g} style={s.goalPill}>
+                    <MaterialCommunityIcons name={o.icon as React.ComponentProps<typeof MaterialCommunityIcons>['name']} size={14} color={C.link} />
+                    <Text style={s.goalText}>{o.title}</Text>
+                  </View>
+                );
+              })}
             </View>
             <View style={s.metaRow}>
               <MetaBadge icon="human-male-height" text={`${profile.heightCm} cm`} />
               <MetaBadge icon="scale-bathroom" text={`${profile.weightKg} kg`} />
               {profile.age != null && <MetaBadge icon="cake-variant-outline" text={`${profile.age} yrs`} />}
+            </View>
+            <Button label="Edit profile" icon="account-edit-outline" onPress={() => nav.push({ name: 'editProfile' })} style={s.editBig} />
+          </GradientCard>
+        </FadeSlideIn>
+
+        <FadeSlideIn delay={40}>
+          <Card style={s.giftCard}>
+            <View style={s.giftIcon}>
+              <MaterialCommunityIcons name="gift" size={26} color={C.accentInk} />
+            </View>
+            <View style={{ flex: 1, gap: 3 }}>
+              <Text style={s.giftTitle}>
+                Gifts opened · {claimed.length}/{GIFTS.length}
+              </Text>
+              <Text style={s.giftSub}>{nextGift ? `Next: ${nextGift.name} at ${triggerLabel(nextGift.trigger)}` : 'You’ve collected every gift. Legend!'}</Text>
+              <View style={s.giftBar}>
+                <View style={[s.giftFill, { width: `${Math.max(4, Math.round((claimed.length / GIFTS.length) * 100))}%` }]} />
+              </View>
+            </View>
+          </Card>
+        </FadeSlideIn>
+
+        <FadeSlideIn delay={50}>
+          <Card style={s.prefsCard}>
+            <View style={s.prefsHead}>
+              <Caption icon="tune-variant">How Pip trains you</Caption>
+              <Pressable onPress={() => nav.push({ name: 'editProfile' })} hitSlop={10} accessibilityRole="button" accessibilityLabel="Change training preferences">
+                <Text style={s.prefsEdit}>Change</Text>
+              </Pressable>
+            </View>
+            <View style={s.prefsGrid}>
+              <PrefItem icon="speedometer" label="Level" value={LEVEL_OPTIONS[prefs.level - 1].title} />
+              <PrefItem icon="clock-outline" label="Per session" value={`${prefs.minutes} min`} />
+              <PrefItem icon="calendar-check" label="Per week" value={`${prefs.days} days`} />
+              <PrefItem icon="shield-check-outline" label="Go easy on" value={prefs.avoid.length ? prefs.avoid.map((a) => a[0].toUpperCase() + a.slice(1)).join(', ') : 'Nothing'} />
             </View>
           </Card>
         </FadeSlideIn>
@@ -99,6 +146,10 @@ export function ProfileScreen() {
             <MenuRow icon="chart-line" label="Progress & history" hint={`${history.length} sessions saved`} onPress={() => nav.switchTab('history')} />
             <View style={s.divider} />
             <MenuRow icon="cog-outline" label="Settings" hint="Targets, reminders, hands-free" onPress={() => nav.push({ name: 'settings' })} />
+            <View style={s.divider} />
+            <MenuRow icon="hanger" label="Pip’s wardrobe" hint="Change Pip’s skin and outfit" onPress={() => nav.push({ name: 'wardrobe' })} />
+            <View style={s.divider} />
+            <MenuRow icon="movie-open-play-outline" label="Watch the intro again" hint="And redo the setup quiz if you like" onPress={() => nav.push({ name: 'onboarding', returning: true })} />
           </Card>
         </FadeSlideIn>
 
@@ -116,9 +167,6 @@ export function ProfileScreen() {
         </FadeSlideIn>
       </ScrollView>
 
-      <EditProfileModal visible={editing} profile={profile} onClose={() => setEditing(false)} onSave={(next) => { updateProfile(next); setEditing(false); }} />
-
-      <BottomNav active="profile" />
     </SafeAreaView>
   );
 }
@@ -152,149 +200,17 @@ function MetaBadge({ icon, text }: { icon: React.ComponentProps<typeof MaterialC
   );
 }
 
-function EditProfileModal({
-  visible,
-  profile,
-  onClose,
-  onSave,
-}: {
-  visible: boolean;
-  profile: UserProfile;
-  onClose: () => void;
-  onSave: (p: UserProfile) => void;
-}) {
-  const [name, setName] = useState(profile.name);
-  const [age, setAge] = useState(profile.age == null ? '' : String(profile.age));
-  const [height, setHeight] = useState(String(profile.heightCm));
-  const [weight, setWeight] = useState(String(profile.weightKg));
-  const [goal, setGoal] = useState<FitnessGoal>(profile.goal);
-  const [avatar, setAvatar] = useState<AvatarStyle>(profile.avatar);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (visible) {
-      setName(profile.name);
-      setAge(profile.age == null ? '' : String(profile.age));
-      setHeight(String(profile.heightCm));
-      setWeight(String(profile.weightKg));
-      setGoal(profile.goal);
-      setAvatar(profile.avatar);
-      setError(null);
-    }
-  }, [visible, profile]);
-
-  const handleSave = () => {
-    const parsedAge = parseInt(age, 10);
-    const parsedH = parseInt(height, 10);
-    const parsedW = parseInt(weight, 10);
-    if (age.trim() && !(parsedAge > 5 && parsedAge < 120)) return setError('Age should be between 6 and 119, or left empty.');
-    if (!(parsedH >= 110 && parsedH <= 230)) return setError('Height should be between 110 and 230 cm.');
-    if (!(parsedW >= 30 && parsedW <= 200)) return setError('Weight should be between 30 and 200 kg.');
-    setError(null);
-    onSave({
-      ...profile,
-      name: name.trim(),
-      age: age.trim() ? parsedAge : null,
-      heightCm: parsedH,
-      weightKg: parsedW,
-      goal,
-      avatar,
-    });
-  };
-
+function PrefItem({ icon, label, value }: { icon: React.ComponentProps<typeof MaterialCommunityIcons>['name']; label: string; value: string }) {
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-        <Pressable style={s.backdrop} onPress={onClose} />
-        <SafeAreaView edges={['bottom']} style={s.sheet}>
-          <View style={s.grabber} />
-          <View style={s.sheetHead}>
-            <Text style={s.sheetTitle}>Edit Profile</Text>
-            <Pressable onPress={onClose} hitSlop={10} style={s.closeBtn} accessibilityLabel="Close">
-              <MaterialCommunityIcons name="close" size={20} color={C.muted} />
-            </Pressable>
-          </View>
-
-          <ScrollView style={{ maxHeight: 460 }} contentContainerStyle={{ gap: 14 }} showsVerticalScrollIndicator={false}>
-            <View style={s.avatarPreview}>
-              <Mascot size={72} mood="happy" theme={avatar} />
-              <View style={s.swatchRow}>
-                {AVATARS.map((a) => {
-                  const on = avatar === a.id;
-                  return (
-                    <Pressable
-                      key={a.id}
-                      onPress={() => setAvatar(a.id)}
-                      style={[s.swatchBtn, on && s.swatchBtnOn]}
-                      accessibilityRole="radio"
-                      accessibilityLabel={`${a.label} avatar`}
-                      accessibilityState={{ selected: on }}
-                    >
-                      <View style={[s.swatchDot, { backgroundColor: a.swatch }]} />
-                      <Text style={[s.swatchTxt, on && { color: C.text }]}>{a.label}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-
-            <View style={{ gap: 6 }}>
-              <Caption>Name</Caption>
-              <TextInput value={name} onChangeText={setName} placeholder="Your name" placeholderTextColor={C.muted} style={s.input} maxLength={24} />
-            </View>
-
-            <View style={s.row3}>
-              <View style={{ flex: 1, gap: 6 }}>
-                <Caption>Age</Caption>
-                <TextInput value={age} onChangeText={setAge} keyboardType="number-pad" placeholder="–" placeholderTextColor={C.muted} style={s.input} maxLength={3} />
-              </View>
-              <View style={{ flex: 1, gap: 6 }}>
-                <Caption>Height (cm)</Caption>
-                <TextInput value={height} onChangeText={setHeight} keyboardType="number-pad" placeholder="170" placeholderTextColor={C.muted} style={s.input} maxLength={3} />
-              </View>
-              <View style={{ flex: 1, gap: 6 }}>
-                <Caption>Weight (kg)</Caption>
-                <TextInput value={weight} onChangeText={setWeight} keyboardType="number-pad" placeholder="65" placeholderTextColor={C.muted} style={s.input} maxLength={3} />
-              </View>
-            </View>
-
-            <View style={{ gap: 8 }}>
-              <Caption icon="flag-outline">Primary goal</Caption>
-              <View style={s.goalGrid}>
-                {GOALS.map((g) => {
-                  const on = goal === g.id;
-                  return (
-                    <Pressable
-                      key={g.id}
-                      onPress={() => setGoal(g.id)}
-                      style={[s.goalOption, on && s.goalOptionOn]}
-                      accessibilityRole="radio"
-                      accessibilityLabel={g.label}
-                      accessibilityState={{ selected: on }}
-                    >
-                      <MaterialCommunityIcons name={g.icon} size={17} color={on ? C.accentInk : C.accent} />
-                      <Text style={[s.goalOptionTxt, on && { color: C.accentInk }]}>{g.label}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-          </ScrollView>
-
-          {error && (
-            <View style={s.error} accessibilityLiveRegion="polite">
-              <MaterialCommunityIcons name="alert-circle-outline" size={18} color={C.bad} />
-              <Text style={s.errorText}>{error}</Text>
-            </View>
-          )}
-
-          <View style={s.sheetFooter}>
-            <Button label="Cancel" variant="outline" onPress={onClose} style={{ flex: 1 }} />
-            <Button label="Save changes" icon="check" onPress={handleSave} style={{ flex: 1.4 }} />
-          </View>
-        </SafeAreaView>
-      </KeyboardAvoidingView>
-    </Modal>
+    <View style={s.prefItem}>
+      <MaterialCommunityIcons name={icon} size={18} color={C.link} />
+      <View style={{ flex: 1 }}>
+        <Text style={s.prefLabel}>{label}</Text>
+        <Text style={s.prefValue} numberOfLines={1}>
+          {value}
+        </Text>
+      </View>
+    </View>
   );
 }
 
@@ -304,12 +220,30 @@ const s = themed(() => StyleSheet.create({
   title: { color: C.text, fontSize: 22, fontWeight: '900' },
   editBtn: { minHeight: 40, paddingHorizontal: 14, borderRadius: 12 },
   content: { paddingHorizontal: 16, paddingBottom: 24, gap: 14 },
-  profileCard: { alignItems: 'center', gap: 10, paddingVertical: 20, ...SHADOW.md },
+  profileCard: { alignItems: 'center', gap: 10, paddingVertical: 22, paddingHorizontal: 16, borderRadius: 26 },
+  dressBadge: { position: 'absolute', right: -2, bottom: 2, width: 28, height: 28, borderRadius: 14, backgroundColor: C.accent, borderWidth: 2, borderColor: C.panel, alignItems: 'center', justifyContent: 'center' },
+  titlePill: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: C.xp, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 4, marginTop: -4 },
+  titleText: { color: C.xpOn, fontSize: 13, fontWeight: '900' },
+  giftCard: { flexDirection: 'row', alignItems: 'center', gap: 12, ...SHADOW.md },
+  giftIcon: { width: 50, height: 50, borderRadius: 16, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
+  giftTitle: { color: C.text, fontSize: 15, fontWeight: '900' },
+  giftSub: { color: C.muted, fontSize: 12.5 },
+  giftBar: { height: 8, borderRadius: 4, backgroundColor: C.panel2, overflow: 'hidden', marginTop: 3 },
+  giftFill: { height: '100%', borderRadius: 4, backgroundColor: C.xp },
+  goalWrap: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6 },
+  editBig: { alignSelf: 'stretch', marginTop: 6 },
+  prefsCard: { gap: 12, ...SHADOW.md },
+  prefsHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  prefsEdit: { color: C.link, fontSize: 14, fontWeight: '800' },
+  prefsGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 12 },
+  prefItem: { width: '50%', flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 6 },
+  prefLabel: { color: C.muted, fontSize: 12, fontWeight: '700' },
+  prefValue: { color: C.text, fontSize: 14, fontWeight: '800' },
   name: { color: C.text, fontSize: 22, fontWeight: '900' },
-  goalPill: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.accentSoft, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 5 },
+  goalPill: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.panel, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 5 },
   goalText: { color: C.link, fontSize: 12, fontWeight: '800' },
   metaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 2 },
-  metaBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: C.panel2, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 },
+  metaBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: C.panel, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 },
   metaText: { color: C.text, fontSize: 13, fontWeight: '700' },
   statRow: { flexDirection: 'row', gap: 10 },
   summaryCard: { padding: 14, ...SHADOW.md },
@@ -321,25 +255,5 @@ const s = themed(() => StyleSheet.create({
   menu: { paddingVertical: 4, ...SHADOW.md },
   menuRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, minHeight: 56 },
   divider: { height: 1, backgroundColor: C.line },
-  error: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.badSoft, borderRadius: 12, padding: 10, marginTop: 12 },
-  errorText: { flex: 1, color: C.badInk, fontSize: 13, fontWeight: '700' },
-  backdrop: { flex: 1, backgroundColor: C.backdrop },
-  sheet: { backgroundColor: C.panel, borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 18, ...SHADOW.lg },
-  grabber: { alignSelf: 'center', width: 42, height: 4, borderRadius: 2, backgroundColor: C.line, marginBottom: 14 },
-  sheetHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
-  sheetTitle: { color: C.text, fontSize: 20, fontWeight: '900' },
-  closeBtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: C.panel2, alignItems: 'center', justifyContent: 'center' },
-  avatarPreview: { alignItems: 'center', gap: 10, backgroundColor: C.panel2, borderRadius: 16, padding: 12 },
-  swatchRow: { flexDirection: 'row', gap: 8 },
-  swatchBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: C.panel, borderRadius: 999, borderWidth: 1, borderColor: C.line, paddingHorizontal: 10, paddingVertical: 6 },
-  swatchBtnOn: { borderColor: C.accent, backgroundColor: C.accentSoft },
-  swatchDot: { width: 12, height: 12, borderRadius: 6 },
-  swatchTxt: { color: C.muted, fontSize: 12, fontWeight: '700' },
-  input: { backgroundColor: C.panel2, borderRadius: 12, borderWidth: 1, borderColor: C.line, paddingHorizontal: 12, paddingVertical: 10, color: C.text, fontSize: 15, fontWeight: '700' },
   row3: { flexDirection: 'row', gap: 10 },
-  goalGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  goalOption: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.panel2, borderRadius: 12, borderWidth: 1, borderColor: C.line, paddingHorizontal: 12, paddingVertical: 9 },
-  goalOptionOn: { backgroundColor: C.accent, borderColor: C.accent },
-  goalOptionTxt: { color: C.text, fontSize: 13, fontWeight: '700' },
-  sheetFooter: { flexDirection: 'row', gap: 10, marginTop: 16 },
 }));

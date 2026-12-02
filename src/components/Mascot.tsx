@@ -7,8 +7,9 @@ import { Animated, Easing, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import type { AvatarStyle } from '../core/models';
+import { type Head, type Look, lookFromAccessory } from '../core/wardrobe';
 import type { Accessory } from '../core/xp';
-import { pipAccessory } from '../services/pip';
+import { pipLook } from '../services/pip';
 import { prefersReducedMotion } from '../theme';
 
 export type MascotMood = 'happy' | 'proud' | 'coaching' | 'cheer' | 'sleepy';
@@ -20,6 +21,11 @@ const PALETTES: Record<AvatarStyle, Palette> = {
   coral: { halo: '#FFE7E4', light: '#FDA4AF', body: '#FB7185', dark: '#E11D48', belly: '#FFE4E6', band: '#14B8A6' },
   sky: { halo: '#E0F2FE', light: '#7DD3FC', body: '#38BDF8', dark: '#0284C7', belly: '#E0F2FE', band: '#FFB547' },
   amber: { halo: '#FEF3C7', light: '#FCD34D', body: '#F59E0B', dark: '#D97706', belly: '#FEF3C7', band: '#8B5CF6' },
+  grape: { halo: '#EDE9FE', light: '#C4B5FD', body: '#8B5CF6', dark: '#6D28D9', belly: '#EDE9FE', band: '#FBBF24' },
+  midnight: { halo: '#E0E7FF', light: '#818CF8', body: '#3B3F8F', dark: '#262A6B', belly: '#C7D2FE', band: '#F472B6' },
+  gold: { halo: '#FEF9C3', light: '#FDE68A', body: '#EAB308', dark: '#A16207', belly: '#FEF9C3', band: '#EF4444' },
+  lime: { halo: '#ECFCCB', light: '#BEF264', body: '#84CC16', dark: '#4D7C0F', belly: '#F7FEE7', band: '#F97316' },
+  rose: { halo: '#FFE4E6', light: '#FDA4AF', body: '#F43F5E', dark: '#BE123C', belly: '#FFF1F2', band: '#FACC15' },
 };
 
 const INK = '#1E2A44';
@@ -140,8 +146,9 @@ function Sparkle({ x, y, s, color }: { x: number; y: number; s: number; color: s
 }
 
 /** Headwear drawn over the top of Pip's head (head top ≈ y 22, centred on x 50). */
-function Headwear({ accessory, p }: { accessory: Accessory; p: Palette }) {
-  if (accessory === 'crown') {
+function Headwear({ head, p }: { head: Head; p: Palette }) {
+  if (head === 'none') return null;
+  if (head === 'crown') {
     return (
       <G>
         <Path d="M34 24 L36 10 L43 18 L50 7 L57 18 L64 10 L66 24 Z" fill={GOLD} stroke="#E0A100" strokeWidth={1.2} strokeLinejoin="round" />
@@ -151,13 +158,13 @@ function Headwear({ accessory, p }: { accessory: Accessory; p: Palette }) {
       </G>
     );
   }
-  // Sweatband (all other levels), plus a star clip from level 3.
+  // Sweatband, plus a star clip when chosen.
   return (
     <G>
       <Path d="M24 33 Q50 24 76 33 L76 39.5 Q50 30.5 24 39.5 Z" fill={p.band} />
       <Path d="M75 34 L84 30 L82 38 Z" fill={p.band} />
       <Path d="M75 36 L83 40 L77 43 Z" fill={p.band} opacity={0.85} />
-      {accessory !== 'band' && <Sparkle x={33} y={32} s={6} color={GOLD} />}
+      {head === 'star' && <Sparkle x={33} y={32} s={6} color={GOLD} />}
     </G>
   );
 }
@@ -167,21 +174,26 @@ export function Mascot({
   mood = 'happy',
   theme = 'teal',
   animated = true,
-  accessory = pipAccessory(),
+  accessory,
+  look,
 }: {
   size?: number;
   mood?: MascotMood;
   theme?: AvatarStyle;
   animated?: boolean;
+  /** A single legacy outfit (gift previews). */
   accessory?: Accessory;
+  /** A full look; defaults to the one chosen in Pip's wardrobe. */
+  look?: Look;
 }) {
+  const lk = look ?? (accessory ? lookFromAccessory(accessory) : pipLook());
   const p = PALETTES[theme];
   const id = svgId(useId());
   const blink = useBlink(animated);
   const breath = useBreath(animated, mood === 'cheer' ? 2.2 : 1);
   const wave = useRef(new Animated.Value(0)).current;
   const armsUp = mood === 'cheer';
-  const shades = accessory === 'shades';
+  const shades = lk.shades;
 
   useEffect(() => {
     if (!animated || armsUp || prefersReducedMotion()) {
@@ -237,7 +249,7 @@ export function Mascot({
       <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateY }, { scaleY }] }]}>
         {/* back layer: cape, feet, right arm */}
         <Svg width={size} height={size} viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
-          {accessory === 'cape' && <Path d="M28 44 Q50 52 72 44 L80 86 Q50 94 20 86 Z" fill="#EF4444" />}
+          {lk.cape && <Path d="M28 44 Q50 52 72 44 L80 86 Q50 94 20 86 Z" fill="#EF4444" />}
           <Ellipse cx={39} cy={88} rx={8} ry={4.5} fill={p.dark} />
           <Ellipse cx={61} cy={88} rx={8} ry={4.5} fill={p.dark} />
           {armsUp ? (
@@ -274,7 +286,7 @@ export function Mascot({
           <Path d="M50 18 C72 18 80 36 80 56 C80 76 68 88 50 88 C32 88 20 76 20 56 C20 36 28 18 50 18 Z" fill={`url(#b${id})`} />
           <Ellipse cx={50} cy={70} rx={16} ry={12} fill={p.belly} opacity={0.55} />
           <Ellipse cx={36} cy={30} rx={7} ry={4} fill="#FFFFFF" opacity={0.45} transform="rotate(-25 36 30)" />
-          <Headwear accessory={accessory} p={p} />
+          <Headwear head={lk.head} p={p} />
           <Face cx={50} cy={50} mood={mood} blink={blink} shades={shades} />
         </Svg>
       </Animated.View>
@@ -294,14 +306,19 @@ export function PeekingMascot({
   mood = 'happy',
   theme = 'teal',
   animated = true,
-  accessory = pipAccessory(),
+  accessory,
+  look,
 }: {
   size?: number;
   mood?: MascotMood;
   theme?: AvatarStyle;
   animated?: boolean;
+  /** A single legacy outfit (gift previews). */
   accessory?: Accessory;
+  /** A full look; defaults to the one chosen in Pip's wardrobe. */
+  look?: Look;
 }) {
+  const lk = look ?? (accessory ? lookFromAccessory(accessory) : pipLook());
   const p = PALETTES[theme];
   const id = svgId(useId());
   const blink = useBlink(animated);
@@ -338,8 +355,8 @@ export function PeekingMascot({
             <Path d="M50 18 C72 18 80 36 80 56 C80 76 68 88 50 88 C32 88 20 76 20 56 C20 36 28 18 50 18 Z" fill={`url(#pb${id})`} />
             <Ellipse cx={42} cy={70} rx={15} ry={11} fill={p.belly} opacity={0.55} />
             <Ellipse cx={34} cy={30} rx={7} ry={4} fill="#FFFFFF" opacity={0.45} transform="rotate(-25 34 30)" />
-            <Headwear accessory={accessory} p={p} />
-            <Face cx={38} cy={50} mood={mood} blink={blink} shades={accessory === 'shades'} />
+            <Headwear head={lk.head} p={p} />
+            <Face cx={38} cy={50} mood={mood} blink={blink} shades={lk.shades} />
           </G>
         </Svg>
       </Animated.View>

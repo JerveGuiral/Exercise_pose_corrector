@@ -142,7 +142,12 @@ describe('next up', () => {
   });
 
   it('rotates strength people to the least recently done move', () => {
-    const h = ['squat', 'pushup', 'lunge', 'plank', 'press', 'curl'].map((id, i) => rec(daysAgo(i + 1), id));
+    const h = ['squat', 'pushup', 'bridge', 'lunge', 'plank', 'sumosquat', 'press', 'kneepushup', 'curl', 'sideplank', 'dip'].map((id, i) => rec(daysAgo(i + 1), id));
     assert.equal(recommendNext(h, 'strength', NOW).exerciseId, 'jack');
+  });
+
+  it('skips moves that load a joint the person wants to protect', () => {
+    const r = recommendNext([rec(daysAgo(1), 'press')], 'strength', NOW, ['knees', 'wrists']);
+    assert.ok(!['squat', 'pushup', 'lunge', 'jack', 'plank', 'sumosquat', 'kneepushup', 'dip'].includes(r.exerciseId), r.exerciseId);
   });
 });

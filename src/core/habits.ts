@@ -2,7 +2,7 @@
  * Habit maths: streaks, weekly goals, badges and the "Next up" recommendation.
  * Pure TypeScript computed from saved history, so it is unit tested in Node.
  */
-import { EXERCISES, exerciseById } from './exercises';
+import { EXERCISES, type Stress, exerciseById } from './exercises';
 import type { FitnessGoal, SessionRecord } from './models';
 import { fixRoutineFor } from './routines';
 
@@ -167,15 +167,16 @@ export function newlyEarned(before: SessionRecord[], latest: SessionRecord): Bad
 /** `routine` is set when the suggestion is a multi-exercise routine (see core/routines). */
 export type NextUp = { exerciseId: string; title: string; reason: string; routine?: string };
 
-const STRENGTH_ROTATION = ['squat', 'pushup', 'lunge', 'plank', 'press', 'curl', 'jack'];
-const POSTURE_SUPPORT = ['plank', 'press', 'pushup'];
+const STRENGTH_ROTATION = ['squat', 'pushup', 'bridge', 'lunge', 'plank', 'sumosquat', 'press', 'kneepushup', 'curl', 'jack', 'sideplank', 'dip'];
+const POSTURE_SUPPORT = ['plank', 'yraise', 'bridge', 'press', 'pushup'];
 
 /**
  * One clear recommendation so people never face a wall of choices.
  * - Posture-focused people check posture first each day, then do a supporting strength move.
  * - Strength-focused people rotate through the least-recently-done exercise.
  */
-export function recommendNext(history: SessionRecord[], goal: FitnessGoal, now: number = Date.now()): NextUp {
+export function recommendNext(history: SessionRecord[], goal: FitnessGoal, now: number = Date.now(), avoid: Stress[] = []): NextUp {
+  const ok = (id: string) => !(exerciseById(id).stress ?? []).some((x) => avoid.includes(x));
   const today = startOfDay(now);
   const todays = history.filter((r) => startOfDay(new Date(r.date)) === today);
   const lastDone = (id: string) => {
@@ -188,7 +189,7 @@ export function recommendNext(history: SessionRecord[], goal: FitnessGoal, now: 
 
   if (history.length === 0) {
     return goal === 'strength'
-      ? { exerciseId: 'squat', title: 'Your first squats', reason: 'A great first move. I will count reps and check your depth.' }
+      ? { exerciseId: ok('squat') ? 'squat' : 'bridge', title: ok('squat') ? 'Your first squats' : 'Your first glute bridges', reason: 'A great first move. I will count reps and check your depth.' }
       : { exerciseId: 'posture', title: 'Your first posture check', reason: 'Takes a minute. Sit as you normally do and I will show you how you are doing.' };
   }
 
@@ -205,10 +206,11 @@ export function recommendNext(history: SessionRecord[], goal: FitnessGoal, now: 
       const fix = fixRoutineFor(postureToday);
       return { exerciseId: fix.steps[0].exerciseId, title: fix.title, routine: fix.id, reason: `Your posture slipped today. ${fix.why}` };
     }
-    const id = leastRecent(POSTURE_SUPPORT);
+    const id = leastRecent(POSTURE_SUPPORT.filter(ok).length ? POSTURE_SUPPORT.filter(ok) : ['yraise']);
     return { exerciseId: id, title: name(id), reason: 'Posture done. Build the strength that keeps it that way.' };
   }
-  const id = leastRecent(STRENGTH_ROTATION.filter((x) => EXERCISES.some((e) => e.id === x)));
+  const rotation = STRENGTH_ROTATION.filter((x) => EXERCISES.some((e) => e.id === x) && ok(x));
+  const id = leastRecent(rotation.length ? rotation : ['bridge', 'press', 'curl']);
   const last = history.find((r) => r.exerciseId === id);
   return {
     exerciseId: id,
