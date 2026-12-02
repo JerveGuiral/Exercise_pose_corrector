@@ -15,6 +15,8 @@ import type { Framing } from '../core/framing';
 import { MIN_QUALITY, setupCheck } from '../core/setup';
 import { SetupGhost } from '../camera/SetupGhost';
 import { DemoCard } from '../components/DemoCard';
+import type { VoiceCommand } from '../core/voice';
+import { useVoiceCommands } from '../services/voice';
 import { HANDS_UP_PAUSE_MS, HandsUpDetector, StillnessDetector } from '../core/gestures';
 import { newlyEarned } from '../core/habits';
 import { decodeMoveNet } from '../core/landmarks';
@@ -382,6 +384,10 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
   }, [engine, coach, toast]);
 
   /** Clears the session and re-arms hands-free start. */
+  // Voice commands (opt-in). The handler is reassigned each render so it always sees current state.
+  const voiceCmd = useRef<(c: VoiceCommand) => void>(() => {});
+  const voice = useVoiceCommands(!!settings.voiceCommands && appActive && !closing, (c) => voiceCmd.current(c), coach.isSpeaking);
+
   const restart = useCallback(() => {
     cancelCountdown();
     engine.reset();
@@ -393,6 +399,42 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
     lastFrameAt.current = null;
     setFacing((f) => (f === 'front' ? 'back' : 'front'));
   }, []);
+
+  voiceCmd.current = (c) => {
+    switch (c) {
+      case 'start':
+      case 'resume':
+        if (!engine.counting && !engine.resting && countdown === 0) toggleStart();
+        break;
+      case 'pause':
+        if (engine.counting) {
+          engine.pause();
+          coach.say('Paused. Say resume when you are ready.', true);
+        }
+        break;
+      case 'finish':
+        finish();
+        break;
+      case 'calibrate':
+        if (exercise.kind === 'monitor') calibrate();
+        break;
+      case 'demo':
+        if (!engine.counting) setDemoOpen(true);
+        break;
+      case 'status': {
+        const line =
+          exercise.kind === 'reps'
+            ? `${engine.setReps} reps this set${engine.averageScore != null ? `, form ${engine.averageScore}` : ''}.`
+            : exercise.kind === 'hold'
+              ? `${Math.floor(engine.holdMs / 1000)} seconds${engine.goodPercent != null ? `, ${engine.goodPercent} percent good form` : ''}.`
+              : engine.goodPercent != null
+                ? `${engine.goodPercent} percent good posture so far.`
+                : 'I am still watching your posture.';
+        coach.say(line, true);
+        break;
+      }
+    }
+  };
 
   // ---------------------------------------------------------------- render
 
@@ -573,6 +615,7 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
             <View style={s.statusRow}>
               <View style={[s.statusDot, { backgroundColor: poseDetected ? C.live : C.liveWarn }]} />
               <Text style={s.statusText}>{poseDetected ? (e.counting ? 'LIVE' : 'READY') : 'FINDING'}</Text>
+              {voice.listening && <MaterialCommunityIcons name="microphone" size={14} color={C.live} accessibilityLabel="Listening for voice commands" />}
               {poseDetected && (
                 <MaterialCommunityIcons
                   name={e.quality >= 0.75 ? 'eye-check-outline' : e.quality >= MIN_QUALITY ? 'eye-outline' : 'eye-off-outline'}

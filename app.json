@@ -13,7 +13,8 @@
       "icon": "./assets/icon.png",
       "infoPlist": {
         "NSCameraUsageDescription": "Pip Coach uses the camera to track your body and check your exercise form. Video stays on your phone.",
-        "NSMicrophoneUsageDescription": "Pip Coach never records audio. The camera library asks for this permission description."
+        "NSMicrophoneUsageDescription": "Pip Coach listens for voice commands like \"start\" and \"pause\" during workouts, only if you turn them on. Audio is never recorded or saved.",
+        "NSSpeechRecognitionUsageDescription": "Pip Coach turns your voice commands into actions like start and pause."
       }
     },
     "android": {
@@ -54,6 +55,17 @@
           "imageWidth": 240,
           "resizeMode": "contain",
           "backgroundColor": "#F6F4FF"
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Pip Coach listens for voice commands like \"start\" and \"pause\" during workouts, only if you turn them on.",
+          "speechRecognitionPermission": "Pip Coach turns your voice commands into actions like start and pause.",
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox",
+            "com.google.android.as"
+          ]
         }
       ]
     ]

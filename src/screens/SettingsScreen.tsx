@@ -7,7 +7,9 @@ import { Button, Caption, Card, Chip, ConfirmModal, FadeSlideIn, Header, Stepper
 import { DEFAULT_SETTINGS, type WorkoutSettings } from '../core/models';
 import { POSTURE_INTERVALS, type ReminderPrefs } from '../core/reminderPlan';
 import { useNav } from '../navigation';
+import { VOICE_HELP } from '../core/voice';
 import { applyReminders, requestPermission } from '../services/reminders';
+import { requestVoicePermission } from '../services/voice';
 import { loadHistory } from '../services/storage';
 
 const hourLabel = (h: number) => `${((h + 11) % 12) + 1} ${h < 12 ? 'am' : 'pm'}`;
@@ -21,6 +23,7 @@ export function SettingsScreen() {
   const set = (patch: Partial<WorkoutSettings>) => nav.updateSettings({ ...s, ...patch });
   const [confirmReset, setConfirmReset] = useState(false);
   const [blocked, setBlocked] = useState(false);
+  const [voiceBlocked, setVoiceBlocked] = useState(false);
   const applyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const r = nav.reminders;
 
@@ -174,6 +177,21 @@ export function SettingsScreen() {
               <Toggle icon="angle-acute" label="Joint angles" hint="Show degree badges on camera" value={s.showAngles} onChange={(v) => set({ showAngles: v })} />
               <View style={st.divider} />
               <Toggle icon="human-handsup" label="Hands-up control" hint="Raise both hands for 1 second to start or pause" value={s.gestures} onChange={(v) => set({ gestures: v })} />
+              <View style={st.divider} />
+              <Toggle
+                icon="microphone-outline"
+                label="Voice commands"
+                hint={s.voiceCommands ? 'Listening only during workouts' : 'Say "start", "pause" or "how am I doing?"'}
+                value={!!s.voiceCommands}
+                onChange={async (v) => {
+                  if (!v) return set({ voiceCommands: false });
+                  const ok = await requestVoicePermission();
+                  setVoiceBlocked(!ok);
+                  if (ok) set({ voiceCommands: true });
+                }}
+              />
+              {s.voiceCommands && <Text style={[st.hint, { paddingLeft: 44, paddingBottom: 8 }]}>You can say: {VOICE_HELP.join(', ')}. Pip ignores his own voice and normal conversation.</Text>}
+              {voiceBlocked && <Text style={[st.hint, { paddingLeft: 44, paddingBottom: 8, color: C.badInk }]}>Microphone access is off. Allow it for Pip Coach in your phone settings to use voice commands.</Text>}
               <View style={st.divider} />
               <Toggle icon="play-circle-outline" label="Auto-start" hint="Starts when you're in position and still" value={s.autoStart} onChange={(v) => set({ autoStart: v })} />
             </Card>

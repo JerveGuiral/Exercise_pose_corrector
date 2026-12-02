@@ -8,6 +8,8 @@ export class Coach {
   voice: boolean;
   haptics: boolean;
   private lastAt = 0;
+  /** Rough end time of the current speech, so voice commands can ignore Pip's own voice. */
+  private busyUntil = 0;
   private lastMsg = '';
 
   constructor(voice: boolean, haptics: boolean) {
@@ -23,6 +25,7 @@ export class Coach {
     this.lastAt = now;
     this.lastMsg = msg;
     Speech.stop();
+    this.busyUntil = now + 600 + msg.length * 70;
     Speech.speak(msg, { language: 'en-US', rate: 1.0 });
   };
 
@@ -42,6 +45,9 @@ export class Coach {
         break;
     }
   };
+
+  /** True while Pip is (probably) still talking. */
+  isSpeaking = (): boolean => Date.now() < this.busyUntil;
 
   stop(): void {
     Speech.stop();

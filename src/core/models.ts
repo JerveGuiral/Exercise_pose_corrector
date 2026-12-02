@@ -11,6 +11,8 @@ export type WorkoutSettings = {
   gestures: boolean;
   /** Start the countdown automatically once you're in position and still. */
   autoStart: boolean;
+  /** Voice commands ("start", "pause"…) during workouts; off by default (uses the microphone). */
+  voiceCommands?: boolean;
   /** Colour theme; 'system' follows the phone. */
   theme?: 'system' | 'light' | 'dark';
   /** Less animation; 'system' follows the phone's accessibility setting. */
