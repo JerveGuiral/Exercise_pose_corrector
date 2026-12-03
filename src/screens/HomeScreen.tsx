@@ -189,12 +189,12 @@ export function HomeScreen() {
                 <MaterialCommunityIcons name="play-circle" size={30} color={CATEGORY.posture.ink} />
               </PressableScale>
               <View style={s.postureRow}>
-                <PressableScale onPress={() => nav.push({ name: 'workout', exerciseId: 'posture', desk: true })} style={s.postureSmall} accessibilityLabel="Desk mode: watches your posture while you study or work">
+                <PressableScale onPress={() => nav.push({ name: 'workout', exerciseId: 'posture', desk: true })} style={s.postureSmall} containerStyle={{ flex: 1 }} accessibilityLabel="Desk mode: watches your posture while you study or work">
                   <MaterialCommunityIcons name="monitor-dashboard" size={22} color="#FFFFFF" />
                   <Text style={s.postureSmallTitle}>Desk mode</Text>
                   <Text style={s.postureSmallSub}>Watch me while I work</Text>
                 </PressableScale>
-                <PressableScale onPress={() => nav.push({ name: 'scan' })} style={s.postureSmall} accessibilityLabel={lastScan ? `Posture scan. Last score ${lastScan.score}` : 'Posture scan'}>
+                <PressableScale onPress={() => nav.push({ name: 'scan' })} style={s.postureSmall} containerStyle={{ flex: 1 }} accessibilityLabel={lastScan ? `Posture scan. Last score ${lastScan.score}` : 'Posture scan'}>
                   <MaterialCommunityIcons name="human-handsup" size={22} color="#FFFFFF" />
                   <Text style={s.postureSmallTitle}>{scanDue ? 'Scan due' : 'Posture scan'}</Text>
                   <Text style={s.postureSmallSub}>{lastScan ? `Last score ${lastScan.score}` : 'Score in 20 s'}</Text>
