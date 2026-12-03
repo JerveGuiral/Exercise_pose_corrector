@@ -175,6 +175,45 @@ export function HomeScreen() {
             <Text style={[s.streakNum, tabular, streak.days > 0 && { color: C.coral }]}>{streak.days}</Text>
           </Pressable>
         </View>
+        <FadeSlideIn delay={0}>
+          <Pressable
+            onPress={() => nav.switchTab('profile')}
+            accessibilityRole="button"
+            accessibilityLabel={`Pip says: ${talk.text}. Level ${lvl.level}, ${lvl.into} of ${lvl.need} XP.`}
+            style={({ pressed }) => [{ borderRadius: R.xxl }, SHADOW.sm, pressed && { transform: [{ scale: 0.985 }] }]}
+          >
+            <GradientCard from={C.pipFrom} to={C.pipTo} style={s.pipCard}>
+            <Mascot size={104} mood={talk.mood} theme={profile.avatar} />
+            <View style={{ flex: 1, gap: 8 }}>
+              <View style={s.bubble}>
+                <View style={s.bubbleTail} />
+                <Text style={s.bubbleText}>{talk.text}</Text>
+              </View>
+              <View style={s.lvlRow}>
+                <View style={s.lvlPill}>
+                  <MaterialCommunityIcons name="star-four-points" size={12} color={C.xpOn} />
+                  <Text style={s.lvlText}>Lv {lvl.level}</Text>
+                </View>
+                <Text style={[s.xpText, tabular]}>
+                  {lvl.into}/{lvl.need} XP
+                </Text>
+              </View>
+              <View style={s.xpBar}>
+                <View style={[s.xpFill, { width: `${Math.max(4, Math.round(lvl.progress * 100))}%` }]} />
+              </View>
+              {unlock && (
+                <View style={s.unlockRow}>
+                  <MaterialCommunityIcons name="gift-outline" size={15} color={C.lilacInk} />
+                  <Text style={s.unlock}>
+                    {unlock.name} unlocks at Lv {unlock.level}
+                  </Text>
+                </View>
+              )}
+            </View>
+            </GradientCard>
+          </Pressable>
+        </FadeSlideIn>
+
         {postureFirst && (
           <FadeSlideIn delay={0}>
             <GradientCard from={CATEGORY.posture.grad[0]} to={CATEGORY.posture.grad[1]} style={s.postureCard}>
@@ -226,45 +265,6 @@ export function HomeScreen() {
               <Text style={s.nextBtnText}>Start now</Text>
             </Pressable>
           </GradientCard>
-        </FadeSlideIn>
-
-        <FadeSlideIn delay={0}>
-          <Pressable
-            onPress={() => nav.switchTab('profile')}
-            accessibilityRole="button"
-            accessibilityLabel={`Pip says: ${talk.text}. Level ${lvl.level}, ${lvl.into} of ${lvl.need} XP.`}
-            style={({ pressed }) => [{ borderRadius: R.xxl }, SHADOW.sm, pressed && { transform: [{ scale: 0.985 }] }]}
-          >
-            <GradientCard from={C.pipFrom} to={C.pipTo} style={s.pipCard}>
-            <Mascot size={104} mood={talk.mood} theme={profile.avatar} />
-            <View style={{ flex: 1, gap: 8 }}>
-              <View style={s.bubble}>
-                <View style={s.bubbleTail} />
-                <Text style={s.bubbleText}>{talk.text}</Text>
-              </View>
-              <View style={s.lvlRow}>
-                <View style={s.lvlPill}>
-                  <MaterialCommunityIcons name="star-four-points" size={12} color={C.xpOn} />
-                  <Text style={s.lvlText}>Lv {lvl.level}</Text>
-                </View>
-                <Text style={[s.xpText, tabular]}>
-                  {lvl.into}/{lvl.need} XP
-                </Text>
-              </View>
-              <View style={s.xpBar}>
-                <View style={[s.xpFill, { width: `${Math.max(4, Math.round(lvl.progress * 100))}%` }]} />
-              </View>
-              {unlock && (
-                <View style={s.unlockRow}>
-                  <MaterialCommunityIcons name="gift-outline" size={15} color={C.lilacInk} />
-                  <Text style={s.unlock}>
-                    {unlock.name} unlocks at Lv {unlock.level}
-                  </Text>
-                </View>
-              )}
-            </View>
-            </GradientCard>
-          </Pressable>
         </FadeSlideIn>
 
         <FadeSlideIn delay={25}>
