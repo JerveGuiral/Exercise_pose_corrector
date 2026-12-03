@@ -7,6 +7,7 @@ import { Button, Caption, Card, Chip, ConfirmModal, FadeSlideIn, Header, Stepper
 import { DEFAULT_SETTINGS, type WorkoutSettings } from '../core/models';
 import { POSTURE_INTERVALS, type ReminderPrefs } from '../core/reminderPlan';
 import { useNav } from '../navigation';
+import { TALK_HINT, TALK_LABEL, TALK_LEVELS } from '../core/talk';
 import { VOICE_HELP } from '../core/voice';
 import { applyReminders, requestPermission } from '../services/reminders';
 import { requestVoicePermission } from '../services/voice';
@@ -171,6 +172,23 @@ export function SettingsScreen() {
             <Caption icon="account-voice">Coaching</Caption>
             <Card style={st.group}>
               <Toggle icon="volume-high" label="Voice coaching" hint="Speaks rep counts & corrections" value={s.voice} onChange={(v) => set({ voice: v })} />
+              <View style={st.divider} />
+              <View style={{ gap: 8, paddingVertical: 10 }}>
+                <Text style={st.label}>How much Pip talks</Text>
+                <Text style={st.hint}>{TALK_HINT[s.coachTalk ?? 'normal']}</Text>
+                <View style={st.chipRow0}>
+                  {TALK_LEVELS.map((l) => (
+                    <Chip
+                      key={l}
+                      label={TALK_LABEL[l]}
+                      icon={l === 'quiet' ? 'volume-low' : l === 'normal' ? 'volume-medium' : 'volume-high'}
+                      selected={(s.coachTalk ?? 'normal') === l}
+                      onPress={() => set({ coachTalk: l })}
+                      accessibilityLabel={`Pip talks: ${TALK_LABEL[l]}. ${TALK_HINT[l]}`}
+                    />
+                  ))}
+                </View>
+              </View>
               <View style={st.divider} />
               <Toggle icon="vibrate" label="Vibration" hint="Pulse on clean & faulty reps" value={s.haptics} onChange={(v) => set({ haptics: v })} />
               <View style={st.divider} />

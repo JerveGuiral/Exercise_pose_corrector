@@ -1,4 +1,5 @@
 import type { Prefs } from './personalize';
+import type { TalkLevel } from './talk';
 import type { Look } from './wardrobe';
 
 export type WorkoutSettings = {
@@ -14,6 +15,8 @@ export type WorkoutSettings = {
   gestures: boolean;
   /** Start the countdown automatically once you're in position and still. */
   autoStart: boolean;
+  /** How much Pip talks during workouts (see core/talk.ts); default 'normal'. */
+  coachTalk?: TalkLevel;
   /** Voice commands ("start", "pause"…) during workouts; off by default (uses the microphone). */
   voiceCommands?: boolean;
   /** Colour theme; 'system' follows the phone. */

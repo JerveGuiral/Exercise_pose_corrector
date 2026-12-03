@@ -40,7 +40,7 @@ export function SetupGhost({
     const headY = height * 0.36;
     const r = Math.min(width, height) * 0.12;
     const shY = headY + r * 2.1;
-    const sw = facing === 'side' ? r * 1.4 : r * 3.2;
+    const sw = facing === 'side' ? r * 2.2 : r * 3.2;
     return (
       <Svg style={StyleSheet.absoluteFill} width={width} height={height} pointerEvents="none">
         <G {...stroke}>
@@ -51,16 +51,17 @@ export function SetupGhost({
     );
   }
 
-  // Whole body, about 78% of the frame height, standing on the lower edge area.
-  const top = height * 0.1;
-  const H = height * 0.78;
+  // Whole body, about 64% of the frame height: you don't have to fill the screen, the tracker zooms in.
+  const top = height * 0.2;
+  const H = height * 0.64;
   const r = H * 0.065;
   const headY = top + r;
   const neckY = headY + r * 1.3;
   const hipY = top + H * 0.52;
   const footY = top + H;
-  const sw = facing === 'side' ? r * 0.5 : r * 1.9; // half shoulder width
-  const hw = facing === 'side' ? r * 0.4 : r * 1.15; // half hip width
+  // Side-view moves only need a half turn (a diagonal), so you can still see the screen.
+  const sw = facing === 'side' ? r * 1.2 : r * 1.9; // half shoulder width
+  const hw = facing === 'side' ? r * 0.75 : r * 1.15; // half hip width
   return (
     <Svg style={StyleSheet.absoluteFill} width={width} height={height} pointerEvents="none">
       <G {...stroke}>
@@ -73,7 +74,7 @@ export function SetupGhost({
         {/* legs */}
         <Path d={`M${cx - hw * 0.6} ${hipY} L${cx - hw * 0.8} ${footY}`} />
         <Path d={`M${cx + hw * 0.6} ${hipY} L${cx + hw * 0.8} ${footY}`} />
-        {/* side-on: a nose arrow shows which way to face */}
+        {/* half turn: a nose arrow shows which way to face */}
         {facing === 'side' && <Path d={`M${cx + r * 1.3} ${headY} l${r * 0.6} 0 m${-r * 0.3} ${-r * 0.3} l${r * 0.3} ${r * 0.3} l${-r * 0.3} ${r * 0.3}`} />}
       </G>
     </Svg>

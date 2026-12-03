@@ -15,6 +15,7 @@ import { Button, Caption, Card, FadeSlideIn, Header, ProgressRing } from '../com
 import type { RepClip } from '../core/engine';
 import { StillnessDetector } from '../core/gestures';
 import { type Pt, decodeMoveNet } from '../core/landmarks';
+import { SetupDebouncer } from '../core/setup';
 import {
   METRICS,
   type MetricId,
@@ -106,13 +107,17 @@ export function ScanScreen() {
     coach.signal('workoutDone');
   }, [coach]);
 
+  const hintDeb = useRef(new SetupDebouncer<{ ok: boolean; hint: string }>()).current;
+
   // State machine for one view: get set up → hold still → capture ~2 s → next view.
   step.current = (p, dt) => {
     if (phase === 'result') return;
     const chk = scanSetup(p, phase);
-    if (chk.hint !== hint) {
-      setHint(chk.hint);
-      if (!capture.current) coach.say(chk.hint);
+    // The shown/spoken hint is debounced so it doesn't flicker; capture still uses the live check.
+    const shown = hintDeb.update(chk, dt);
+    if (shown.hint !== hint) {
+      setHint(shown.hint);
+      if (!capture.current) coach.say(shown.hint);
     }
     if (chk.ok !== ok) setOk(chk.ok);
 

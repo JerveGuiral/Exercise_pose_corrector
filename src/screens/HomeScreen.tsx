@@ -21,7 +21,9 @@ import { ROUTINES, type Routine } from '../core/routines';
 import { EXERCISES, type Exercise, exerciseById, kindLabel } from '../core/exercises';
 import { type SessionRecord, type WorkoutSettings, displayName, resolveSettings, withExerciseTargets } from '../core/models';
 import { useNav } from '../navigation';
-import { loadHistory, loadPlan, loadScans } from '../services/storage';
+import { loadHistory, loadPlan, loadReadArticles, loadScans } from '../services/storage';
+import { ArticleFeature, ArticleRow } from '../components/ArticleCard';
+import { ARTICLES, articlesFor, featuredArticle } from '../core/articles';
 import type { ScanRecord } from '../core/postureScan';
 import { levelFor, nextAccessory, pipSays, totalXp } from '../core/xp';
 import { C, CATEGORY, type Category, R, S, SHADOW, T, categoryOf, scoreColor, tabular, tintFor, themed } from '../theme';
@@ -57,13 +59,15 @@ export function HomeScreen() {
 
   const [plan, setPlan] = useState<PlanState | null>(null);
   const [lastScan, setLastScan] = useState<ScanRecord | null>(null);
+  const [readIds, setReadIds] = useState<string[]>([]);
   const refresh = useCallback(() => {
-    // One batched update instead of three separate re-renders.
-    Promise.all([loadHistory(), loadPlan(), loadScans()])
-      .then(([h, p, scans]) => {
+    // One batched update instead of several separate re-renders.
+    Promise.all([loadHistory(), loadPlan(), loadScans(), loadReadArticles().catch(() => [] as string[])])
+      .then(([h, p, scans, readList]) => {
         setHistory(h);
         setPlan(p);
         setLastScan(scans[0] ?? null);
+        setReadIds(readList);
         setLoaded(true);
       })
       .catch(() => setLoaded(true));
@@ -128,6 +132,9 @@ export function HomeScreen() {
   const avg = recentScores.length ? Math.round(recentScores.reduce((a, b) => a + b, 0) / recentScores.length) : null;
 
   const picks = useMemo(() => rankExercises(prefs).slice(0, 6), [prefs]);
+  // Learn feed: today's featured read, then a few more (unread and matching your goals first).
+  const featured = useMemo(() => featuredArticle(new Date(), prefs.goals), [prefs.goals]);
+  const feed = useMemo(() => articlesFor(prefs.goals, readIds, featured.id).slice(0, 6), [prefs.goals, readIds, featured.id]);
   const tip = tipOfDay();
   const balance = useMemo(() => weekBalance(history), [history]);
   const focus = useMemo(
@@ -462,6 +469,27 @@ export function HomeScreen() {
           </View>
           <MaterialCommunityIcons name="arrow-right" size={22} color={C.link} />
         </PressableScale>
+
+        <View style={[s.sectionTitleRow, { marginTop: S.md }]}>
+          <Caption icon="book-open-page-variant-outline">Read & learn</Caption>
+          <Pressable onPress={() => nav.push({ name: 'learn' })} hitSlop={10} accessibilityRole="button" accessibilityLabel={`See all ${ARTICLES.length} articles`}>
+            <Text style={s.seeAll}>See all</Text>
+          </Pressable>
+        </View>
+        <ArticleFeature article={featured} read={readIds.includes(featured.id)} onPress={() => nav.push({ name: 'article', id: featured.id })} />
+        {feed.map((a) => (
+          <ArticleRow key={a.id} article={a} read={readIds.includes(a.id)} onPress={() => nav.push({ name: 'article', id: a.id })} />
+        ))}
+        <PressableScale onPress={() => nav.push({ name: 'learn' })} style={s.allBtn} accessibilityLabel={`See all ${ARTICLES.length} articles`}>
+          <View style={[s.learnIcon]}>
+            <MaterialCommunityIcons name="bookshelf" size={24} color={C.link} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.allTitle}>See all {ARTICLES.length} articles</Text>
+            <Text style={s.allSub}>Posture, desk life, training, recovery and habits</Text>
+          </View>
+          <MaterialCommunityIcons name="arrow-right" size={22} color={C.link} />
+        </PressableScale>
       </ScrollView>
 
       <ExerciseSheet
@@ -540,6 +568,7 @@ const s = themed(() => StyleSheet.create({
   allIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: C.panel },
   allTitle: { color: C.text, fontSize: 15.5, fontWeight: '900' },
   allSub: { color: C.muted, fontSize: 12.5, marginTop: 1 },
+  learnIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.panel2, alignItems: 'center', justifyContent: 'center' },
   tipCard: { padding: S.lg, gap: S.sm, borderRadius: R.xxl },
   tipHead: { flexDirection: 'row', alignItems: 'center', gap: S.md },
   tipIcon: { width: 44, height: 44, borderRadius: R.md, backgroundColor: C.xp, alignItems: 'center', justifyContent: 'center' },

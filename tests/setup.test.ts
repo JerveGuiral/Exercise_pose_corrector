@@ -5,7 +5,7 @@ import { WorkoutEngine } from '../src/core/engine';
 import { EXERCISES, exerciseById, squat } from '../src/core/exercises';
 import { KEYPOINT_COUNT, type Pt } from '../src/core/landmarks';
 import { DEFAULT_SETTINGS } from '../src/core/models';
-import { MIN_QUALITY, detectFacing, lowQualityHint, setupCheck, trackingQuality } from '../src/core/setup';
+import { MIN_QUALITY, SetupDebouncer, detectFacing, lowQualityHint, setupCheck, trackingQuality } from '../src/core/setup';
 
 const W = 480;
 const H = 640;
@@ -40,11 +40,28 @@ describe('facing detection', () => {
 });
 
 describe('setup check', () => {
-  it('asks to turn sideways for side-view exercises', () => {
-    const r = setupCheck(person(), W, H, exerciseById('squat'));
-    assert.equal(r.ok, false);
-    assert.match(r.hint, /sideways/);
+  it('lets squats and push-ups be done facing the phone', () => {
+    assert.equal(setupCheck(person(), W, H, exerciseById('squat')).ok, true);
     assert.equal(setupCheck(person({ side: true }), W, H, exerciseById('squat')).ok, true);
+    for (const id of ['squat', 'pushup', 'kneepushup', 'dip', 'wallsit', 'lunge']) assert.equal(exerciseById(id).facing, 'any', id);
+  });
+
+  it('asks for a half turn (not full side-on) for floor moves that need a side view', () => {
+    const r = setupCheck(person(), W, H, exerciseById('plank'));
+    assert.equal(r.ok, false);
+    assert.match(r.hint, /halfway/);
+    assert.equal(setupCheck(person({ side: true }), W, H, exerciseById('plank')).ok, true);
+  });
+
+  it('only needs the joints the exercise tracks: a squat works with the head cut off', () => {
+    const p = person();
+    for (const i of [0, 1, 2, 3, 4]) p[i] = { ...p[i], v: 0.05 };
+    assert.equal(setupCheck(p, W, H, exerciseById('squat')).ok, true);
+  });
+
+  it('accepts someone small in the frame (the tracker zooms in)', () => {
+    const p = person().map((q) => ({ ...q, x: 240 + (q.x - 240) * 0.45, y: 100 + q.y * 0.45 }));
+    assert.equal(setupCheck(p, W, H, exerciseById('squat')).ok, true);
   });
 
   it('asks to face the camera for front-view exercises', () => {
@@ -66,6 +83,25 @@ describe('setup check', () => {
       assert.ok(e.facing, e.id);
       assert.ok(e.keyJoints, e.id);
     }
+  });
+});
+
+describe('setup hint debouncing', () => {
+  const S = (hint: string, ok = false) => ({ ok, hint, seen: 'front' as const });
+
+  it('keeps a hint until a new one holds for a moment', () => {
+    const d = new SetupDebouncer(800);
+    assert.equal(d.update(S('Step back'), 33).hint, 'Step back');
+    assert.equal(d.update(S('Come closer'), 300).hint, 'Step back');
+    assert.equal(d.update(S('Step back'), 33).hint, 'Step back', 'a flicker back resets it');
+    assert.equal(d.update(S('Come closer'), 500).hint, 'Step back');
+    assert.equal(d.update(S('Come closer'), 400).hint, 'Come closer');
+  });
+
+  it('shows good news faster', () => {
+    const d = new SetupDebouncer(800);
+    d.update(S('Step back'), 33);
+    assert.equal(d.update(S("Perfect, you're in frame", true), 450).ok, true);
   });
 });
 

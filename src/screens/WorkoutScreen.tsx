@@ -12,7 +12,8 @@ import { Button, Caption, ConfirmModal, Sheet, StatTile, useToast } from '../com
 import { type Tone, WorkoutEngine } from '../core/engine';
 import { exerciseById } from '../core/exercises';
 import type { Framing } from '../core/framing';
-import { MIN_QUALITY, setupCheck } from '../core/setup';
+import { MIN_QUALITY, SetupDebouncer, setupCheck } from '../core/setup';
+import { TALK_HINT, TALK_LABEL, TALK_LEVELS } from '../core/talk';
 import { SetupGhost } from '../camera/SetupGhost';
 import { DemoCard } from '../components/DemoCard';
 import type { VoiceCommand } from '../core/voice';
@@ -27,12 +28,19 @@ import { type RoutineRun, useNav } from '../navigation';
 import { Coach } from '../services/coach';
 import { uploadSession } from '../services/cloud';
 import { refreshStreakSaver } from '../services/reminders';
-import { addSession, loadPlan, savePlan, saveReplay } from '../services/storage';
+import { addSession, loadFlag, loadPlan, saveFlag, savePlan, saveReplay } from '../services/storage';
 import { C, R, SHADOW, scoreColor, tabular, themed } from '../theme';
 import { AnimatedText, Text } from '../components/Text';
 
 /** `sticky` bubbles (setup tips before Start) stay until the tip changes instead of auto-hiding. */
 type Bubble = { text: string; tone: Tone; sticky?: boolean };
+
+const PLACEMENT_TIPS: { icon: React.ComponentProps<typeof MaterialCommunityIcons>['name']; title: string; text: string }[] = [
+  { icon: 'cellphone', title: 'Lean it on anything', text: 'A wall, chair, shoe or a stack of books. About knee to waist height works best.' },
+  { icon: 'walk', title: 'Take 2–3 steps back', text: "You don't have to fill the screen. Pip zooms in on you automatically." },
+  { icon: 'account-eye-outline', title: 'Face the phone', text: 'Most moves work facing the screen, so you can see yourself. A slight turn is even better.' },
+  { icon: 'lightbulb-on-outline', title: 'Light in front of you', text: 'Avoid a bright window behind you. Pip needs to see your joints.' },
+];
 
 function friendlyBanner(raw: string): string {
   if (raw.startsWith('No one detected')) return 'Step into frame so I can see you!';
@@ -46,18 +54,41 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
   const { profile } = nav;
   const exercise = exerciseById(exerciseId);
   const step = run?.routine.steps[run.index];
+  // Changing how much Pip talks mid-workout must not restart the session, so it's left out here
+  // and applied to the running engine below.
+  const settingsKey = JSON.stringify({ ...nav.settings, coachTalk: undefined });
   const settings = useMemo(() => {
     const base = resolveSettings(nav.settings, exercise.id);
     return step ? stepSettings(base, step) : base;
-  }, [nav.settings, exercise.id, step]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settingsKey, exercise.id, step]);
+  const talkLevel = nav.settings.coachTalk ?? 'normal';
 
   const coach = useMemo(() => new Coach(settings.voice, settings.haptics), [settings.voice, settings.haptics]);
   const engine = useMemo(() => new WorkoutEngine(exercise, settings), [exercise, settings]);
   useEffect(() => {
     engine.onSpeak = (m, force) => coach.say(m, force);
-    engine.onSignal = coach.signal;
+    engine.onSignal = (sig) => {
+      coach.signal(sig);
+      flashRef.current(sig);
+    };
     return () => coach.stop();
   }, [engine, coach]);
+  useEffect(() => {
+    engine.talk.level = talkLevel;
+  }, [engine, talkLevel]);
+
+  // Eyes-free feedback: the screen edge flashes green for a clean rep and amber for a faulty one,
+  // visible from the corner of your eye when you're turned away from the phone.
+  const flashGood = useRef(new Animated.Value(0)).current;
+  const flashBad = useRef(new Animated.Value(0)).current;
+  const flashRef = useRef<(sig: string) => void>(() => {});
+  flashRef.current = (sig) => {
+    const v = sig === 'clean' ? flashGood : sig === 'faulty' || sig === 'partial' ? flashBad : null;
+    if (!v) return;
+    v.setValue(1);
+    Animated.timing(v, { toValue: 0, duration: 700, useNativeDriver: true }).start();
+  };
 
   // The screen refreshes ~8×/s; the skeleton (LiveSkeleton) refreshes every camera frame.
   const ui = useSyncExternalStore(engine.subscribe, engine.getUiVersion);
@@ -78,6 +109,19 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
   const [dialog, setDialog] = useState<'empty' | 'leave' | 'reset' | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [demoOpen, setDemoOpen] = useState(false);
+  /** Phone placement tips, shown once before the first camera workout (and from the ⋯ menu). */
+  const [placeOpen, setPlaceOpen] = useState(false);
+  useEffect(() => {
+    loadFlag('placement')
+      .then((seen) => {
+        if (!seen) setPlaceOpen(true);
+      })
+      .catch(() => {});
+  }, []);
+  const closePlacement = useCallback(() => {
+    setPlaceOpen(false);
+    saveFlag('placement').catch(() => {});
+  }, []);
   const toast = useToast();
 
   // Hands-free control and the live framing check.
@@ -86,6 +130,8 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
   const starting = useRef(false);
   const [framing, setFraming] = useState<Framing>({ ok: false, hint: 'Step in front of the camera' });
   const framingHint = useRef(framing.hint);
+  const setupDeb = useRef(new SetupDebouncer()).current;
+  const lastPip = useRef(0);
   const afterFrame = useRef<(dt: number, fw: number, fh: number) => void>(() => {});
   const lastFrameAt = useRef<number | null>(null);
 
@@ -131,29 +177,24 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
       bubbleMeta.current.shownAt = Date.now();
       return;
     }
-    const text = friendlyBanner(e.banner);
-    const now = Date.now();
-    const meta = bubbleMeta.current;
-    if (text === meta.text) return;
-
-    const sinceShown = now - meta.shownAt;
-    const minHold = e.tone === 'bad' ? 850 : 2100;
-    if (sinceShown < minHold) return;
-
-    const lastHidden = meta.hiddenAt[text] ?? 0;
-    if (e.tone === 'info' && now - lastHidden < 6500) return;
-
-    meta.text = text;
-    meta.tone = e.tone;
-    meta.shownAt = now;
-    setBubble({ text, tone: e.tone });
+    // While training, the bubble only shows what Pip actually decided to say (see core/talk.ts),
+    // not every phase cue, so it doesn't flicker or nag.
+    const pip = e.pip;
+    if (!pip || pip.seq === lastPip.current) {
+      if (bubble?.sticky) setBubble(null);
+      return;
+    }
+    lastPip.current = pip.seq;
+    bubbleMeta.current.text = pip.text;
+    bubbleMeta.current.shownAt = Date.now();
+    setBubble({ text: pip.text, tone: pip.tone });
   }, [e.banner, e.tone, e.resting, e.counting, e.hasProgress, countdown, ui, framing.ok, framing.hint, settings.autoStart]);
 
   // Auto-hide calm info/good bubbles after a few seconds so Pip doesn't spam
   useEffect(() => {
     if (!bubble) return;
-    if (bubble.tone === 'bad' || bubble.sticky) return;
-    const ttl = bubble.tone === 'good' ? 2800 : 4500;
+    if (bubble.sticky) return;
+    const ttl = bubble.tone === 'good' ? 3200 : 5000;
     const timer = setTimeout(() => {
       bubbleMeta.current.hiddenAt[bubble.text] = Date.now();
       setBubble(null);
@@ -342,12 +383,13 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
   // Runs after every camera frame: framing hints, hands-up gesture, auto-start.
   afterFrame.current = (dt, fw, fh) => {
     if (closing || e.resting || countdown > 0) return;
-    // Framing + facing the right way for this exercise (side-on for squats, facing for presses…).
-    const fr = setupCheck(engine.points, fw, fh, exercise);
+    // Framing (only the joints this exercise tracks) + facing; most moves now work facing the phone.
+    // Debounced so hints don't flip between "step back" and "come closer".
+    const fr = setupDeb.update(setupCheck(engine.points, fw, fh, exercise), dt);
     if (fr.hint !== framingHint.current) {
       framingHint.current = fr.hint;
       setFraming(fr);
-      if (!engine.counting && !engine.hasProgress) coach.say(fr.hint);
+      if (!engine.counting && !engine.hasProgress) engine.say('setup', fr.hint);
     }
 
     // Hands-up toggles start/pause, except mid-set on exercises where the arms go overhead.
@@ -365,7 +407,8 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
     }
     if (!gestureAllowed) hands.reset();
 
-    if (settings.autoStart && !engine.counting && !engine.hasProgress && !starting.current) {
+    // No hands-free start while a sheet (tips, demo, menu) is covering the camera.
+    if (settings.autoStart && !engine.counting && !engine.hasProgress && !starting.current && !placeOpen && !demoOpen && !menuOpen) {
       if (still.update(engine.points, engine.positioned && fr.ok, dt)) toggleStart();
     }
   };
@@ -562,7 +605,7 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
               }
             : bubble
               ? { text: bubble.text, sub: '', tone: bubble.tone, mood: bubble.tone === 'bad' ? 'coaching' : bubble.tone === 'good' ? 'proud' : 'happy', progress: 0 }
-              : { text: encouragement, sub: '', tone: 'good', mood: 'happy', progress: 0 };
+              : { text: e.quality < MIN_QUALITY ? friendlyBanner(e.banner) : encouragement, sub: e.quality < MIN_QUALITY ? '' : friendlyBanner(e.banner), tone: e.quality < MIN_QUALITY ? 'info' : 'good', mood: 'happy', progress: 0 };
   const coachTone = tip.tone === 'bad' ? s.coachBad : tip.tone === 'good' ? s.coachGood : s.coachInfo;
 
   return (
@@ -572,6 +615,8 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
         {!e.counting && !e.resting && !e.hasProgress && countdown === 0 && (
           <SetupGhost width={view.w} height={view.h} view={exercise.view ?? 'full'} facing={exercise.facing ?? 'any'} ok={framing.ok} />
         )}
+        <Animated.View pointerEvents="none" style={[s.flash, { borderColor: C.live, opacity: flashGood }]} />
+        <Animated.View pointerEvents="none" style={[s.flash, { borderColor: C.liveWarn, opacity: flashBad }]} />
         <LiveSkeleton
           engine={engine}
           frameWidth={frame.w}
@@ -750,6 +795,25 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
             }}
           />
           <MenuItem
+            icon={talkLevel === 'quiet' ? 'volume-low' : talkLevel === 'normal' ? 'volume-medium' : 'volume-high'}
+            label={`Pip talks: ${TALK_LABEL[talkLevel]}`}
+            hint={`${TALK_HINT[talkLevel]} · tap to change`}
+            onPress={() => {
+              const next = TALK_LEVELS[(TALK_LEVELS.indexOf(talkLevel) + 1) % TALK_LEVELS.length];
+              nav.updateSettings({ ...nav.settings, coachTalk: next });
+              toast.show(`Pip talks: ${TALK_LABEL[next]}`, 'account-voice');
+            }}
+          />
+          <MenuItem
+            icon="cellphone-link"
+            label="Where to put my phone"
+            hint="Quick tips for an easy setup"
+            onPress={() => {
+              setMenuOpen(false);
+              setPlaceOpen(true);
+            }}
+          />
+          <MenuItem
             icon="camera-flip-outline"
             label="Flip camera"
             hint={facing === 'front' ? 'Using front camera' : 'Using back camera'}
@@ -769,6 +833,24 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
               else restart();
             }}
           />
+        </View>
+      </Sheet>
+
+      <Sheet visible={placeOpen} onClose={closePlacement}>
+        <View style={{ gap: 12 }}>
+          <Text style={s.menuLabel}>Setting up your phone</Text>
+          {PLACEMENT_TIPS.map((t) => (
+            <View key={t.title} style={s.placeRow}>
+              <View style={s.placeIcon}>
+                <MaterialCommunityIcons name={t.icon} size={22} color={C.link} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.placeTitle}>{t.title}</Text>
+                <Text style={s.cueText}>{t.text}</Text>
+              </View>
+            </View>
+          ))}
+          <Button label="Got it" icon="check" onPress={closePlacement} />
         </View>
       </Sheet>
 
@@ -927,6 +1009,7 @@ const s = themed(() => StyleSheet.create({
   },
   overlay: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(15,23,42,0.68)', alignItems: 'center', justifyContent: 'center' },
   countdown: { color: C.liveAccentSoft, fontSize: 124, fontWeight: '900' },
+  flash: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderWidth: 10, borderRadius: 4 },
   panel: { backgroundColor: C.panel, borderTopWidth: 1, borderColor: C.line, padding: 12, gap: 9, ...SHADOW.md },
   statRow: { flexDirection: 'row', gap: 6 },
   repStrip: { flexDirection: 'row', alignItems: 'center', gap: 10, height: '100%', backgroundColor: C.panel2, borderRadius: R.md, paddingHorizontal: 12 },
@@ -939,6 +1022,9 @@ const s = themed(() => StyleSheet.create({
   demoBtn: { alignItems: 'center', justifyContent: 'center', width: 52, height: 60, gap: 1 },
   demoBtnText: { color: C.link, fontSize: 11, fontWeight: '800' },
   cueRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  placeRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  placeIcon: { width: 42, height: 42, borderRadius: 21, backgroundColor: C.panel2, alignItems: 'center', justifyContent: 'center' },
+  placeTitle: { color: C.text, fontSize: 15, fontWeight: '800' },
   cueText: { flex: 1, color: C.text, fontSize: 14, lineHeight: 20 },
   counterPill: { flexDirection: 'row', alignItems: 'baseline', gap: 3, marginTop: 4, backgroundColor: C.scrim, borderRadius: R.pill, borderWidth: 1.5, borderColor: C.glassLine, paddingHorizontal: 14, paddingVertical: 4, ...SHADOW.sm },
   counterValue: { color: C.onDark, fontSize: 28, lineHeight: 34, fontWeight: '900' },

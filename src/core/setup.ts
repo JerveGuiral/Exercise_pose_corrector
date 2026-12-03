@@ -5,7 +5,7 @@
  */
 import type { Exercise, Facing } from './exercises';
 import { type Framing, checkFraming } from './framing';
-import { LEFT, type Pt, RIGHT, VISIBLE, dist, mid, visAvg } from './landmarks';
+import { LEFT, type Pt, RIGHT, VISIBLE, dist, mid, pickSide, visAvg } from './landmarks';
 
 /** What the camera sees: front = facing it, side = side-on, angled = in between (a diagonal). */
 export type Seen = 'front' | 'angled' | 'side' | 'unknown';
@@ -31,16 +31,61 @@ export function detectFacing(p: Pt[]): Seen {
 
 export type Setup = Framing & { seen: Seen };
 
-/** Framing first (step back / move left…), then the facing check for this exercise. */
-export function setupCheck(p: Pt[] | null, w: number, h: number, exercise: Pick<Exercise, 'view' | 'facing'>): Setup {
-  const framing = checkFraming(p, w, h, exercise.view ?? 'full');
+/** The key joints of an exercise, using the body side the camera sees best. */
+export function neededJoints(p: Pt[], keyJoints: Exercise['keyJoints']): number[] | undefined {
+  if (!keyJoints) return undefined;
+  if (typeof keyJoints !== 'function') return keyJoints;
+  return keyJoints(pickSide(p, keyJoints).side);
+}
+
+/**
+ * Framing first (step back / move left…), then the facing check for this exercise.
+ * Most exercises work at any angle now (see depth.ts), so people can face the phone and see
+ * the screen. A few floor moves still need a side view; for those a diagonal is enough.
+ */
+export function setupCheck(p: Pt[] | null, w: number, h: number, exercise: Pick<Exercise, 'view' | 'facing' | 'keyJoints'>): Setup {
+  const framing = checkFraming(p, w, h, exercise.view ?? 'full', p ? neededJoints(p, exercise.keyJoints) : undefined);
   const seen = p ? detectFacing(p) : 'unknown';
   if (!framing.ok) return { ...framing, seen };
   const want: Facing = exercise.facing ?? 'any';
-  if (want === 'side' && seen === 'front') return { ok: false, hint: 'Turn sideways so I can see your side', seen };
+  if (want === 'side' && seen === 'front') return { ok: false, hint: 'Turn halfway to the side, you can still glance at the screen', seen };
   if (want === 'front' && seen === 'side') return { ok: false, hint: 'Turn to face the camera', seen };
-  if (want === 'side' && seen === 'side') return { ok: true, hint: 'Perfect! A slight turn toward me is even better', seen };
   return { ok: true, hint: "Perfect, you're in frame", seen };
+}
+
+/**
+ * Keeps setup hints from flickering ("step back" ↔ "come closer"): a new hint must hold for a
+ * moment before it replaces the shown one. Good news (now in frame) shows a bit faster.
+ */
+export class SetupDebouncer<T extends { ok: boolean; hint: string } = Setup> {
+  private shown: T | null = null;
+  private cand: T | null = null;
+  private candMs = 0;
+
+  constructor(private holdMs = 800) {}
+
+  update(s: T, dtMs: number): T {
+    if (!this.shown || s.hint === this.shown.hint) {
+      this.shown = s;
+      this.cand = null;
+      return s;
+    }
+    if (!this.cand || this.cand.hint !== s.hint) {
+      this.cand = s;
+      this.candMs = 0;
+    }
+    this.candMs += dtMs;
+    if (this.candMs >= (s.ok ? this.holdMs / 2 : this.holdMs)) {
+      this.shown = s;
+      this.cand = null;
+    }
+    return this.shown;
+  }
+
+  reset(): void {
+    this.shown = this.cand = null;
+    this.candMs = 0;
+  }
 }
 
 /**

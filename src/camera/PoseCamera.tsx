@@ -254,7 +254,9 @@ function TrackingCamera({
     },
   });
 
-  return <Camera style={style ?? StyleSheet.absoluteFill} resizeMode="cover" device={device} isActive={isActive} outputs={[frameOutput]} />;
+  // Widest view the lens allows (some phones have a wide selfie lens), so you can stand closer.
+  const zoom = device && Number.isFinite(device.minZoom) && device.minZoom > 0 ? device.minZoom : undefined;
+  return <Camera style={style ?? StyleSheet.absoluteFill} resizeMode="cover" device={device} isActive={isActive} outputs={[frameOutput]} zoom={zoom} />;
 }
 
 function Notice({ text, busy, style }: { text: string; busy?: boolean; style?: ViewStyle }) {

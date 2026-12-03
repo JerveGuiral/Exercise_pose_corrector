@@ -20,12 +20,15 @@ const seen = (p: Pt[], ids: number[], need = 1) => ids.filter((i) => p[i].v >= V
  * Checks framing for a frame of size w×h. Points are in raw (un-mirrored) frame pixels,
  * where the left of the image is the person's right side when they face the camera.
  */
-export function checkFraming(p: Pt[] | null, w: number, h: number, view: View): Framing {
+export function checkFraming(p: Pt[] | null, w: number, h: number, view: View, need?: number[]): Framing {
   if (!p || w <= 0 || h <= 0) return { ok: false, hint: "I can't see you yet. Step in front of the camera" };
 
   const headIn = seen(p, HEAD, 2);
   const shouldersIn = seen(p, SHOULDERS, 2);
-  if (!shouldersIn && !headIn) return { ok: false, hint: "I can't see you yet. Step in front of the camera" };
+  if (!shouldersIn && !headIn && !(need && seen(p, need, need.length))) {
+    return { ok: false, hint: "I can't see you yet. Step in front of the camera" };
+  }
+  if (view === 'full' && need?.length) return frameJoints(p, w, h, need);
 
   const vis = p.filter((q) => q.v >= VISIBLE);
   const minX = Math.min(...vis.map((q) => q.x));
@@ -58,5 +61,42 @@ export function checkFraming(p: Pt[] | null, w: number, h: number, view: View): 
   // Lying down (push-up, plank) makes the body short and wide, so judge size by the longer side.
   const size = Math.max(height / h, (maxX - minX) / w);
   if (size < 0.4) return { ok: false, hint: 'Come a bit closer' };
+  return { ok: true, hint: "Perfect, you're in frame" };
+}
+
+/** Friendly hint for the body parts that aren't visible yet. */
+function missingHint(missing: number[]): string {
+  const has = (ids: number[]) => ids.some((i) => missing.includes(i));
+  if (has(FEET)) return "Step back or tilt the phone down, I can't see your feet";
+  if (has(KNEES) || has(HIPS)) return 'Step back so I can see your legs';
+  if (has([7, 8, 9, 10])) return 'Keep your arms in view';
+  if (has(HEAD)) return 'Keep your head in view';
+  return 'Step back so I can see your upper body';
+}
+
+/**
+ * Full-body exercises only need the joints they actually track to be in view (a squat doesn't
+ * need your head). Much easier to set up than "whole body head to toe".
+ */
+function frameJoints(p: Pt[], w: number, h: number, need: number[]): Framing {
+  const pts = need.map((i) => p[i]).filter((q) => q.v >= VISIBLE);
+  const edge = 0.02;
+  if (pts.length) {
+    const cutLeft = pts.some((q) => q.x < edge * w);
+    const cutRight = pts.some((q) => q.x > (1 - edge) * w);
+    if (cutLeft && !cutRight) return { ok: false, hint: 'Take a step to your left' };
+    if (cutRight && !cutLeft) return { ok: false, hint: 'Take a step to your right' };
+    if (cutLeft && cutRight) return { ok: false, hint: 'Step back a little' };
+  }
+  const missing = need.filter((i) => p[i].v < VISIBLE);
+  if (missing.length) return { ok: false, hint: missingHint(missing) };
+  const minX = Math.min(...pts.map((q) => q.x));
+  const maxX = Math.max(...pts.map((q) => q.x));
+  const minY = Math.min(...pts.map((q) => q.y));
+  const maxY = Math.max(...pts.map((q) => q.y));
+  if (maxY > (1 - edge) * h && minY < edge * h) return { ok: false, hint: 'Step back a little' };
+  // Small is fine: the tracker zooms in on you (camera/crop.ts). Only very far away is a problem.
+  const size = Math.max((maxY - minY) / h, (maxX - minX) / w);
+  if (size < 0.18) return { ok: false, hint: 'Come a bit closer' };
   return { ok: true, hint: "Perfect, you're in frame" };
 }

@@ -28,6 +28,8 @@ import { BottomNav } from './src/components/BottomNav';
 import { EditProfileScreen } from './src/screens/EditProfileScreen';
 import { LibraryScreen } from './src/screens/LibraryScreen';
 import { WardrobeScreen } from './src/screens/WardrobeScreen';
+import { ArticleScreen } from './src/screens/ArticleScreen';
+import { LearnScreen } from './src/screens/LearnScreen';
 import { OnboardingScreen } from './src/screens/OnboardingScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
@@ -218,6 +220,10 @@ function screenFor(route: Route) {
       return <LibraryScreen />;
     case 'wardrobe':
       return <WardrobeScreen />;
+    case 'learn':
+      return <LearnScreen />;
+    case 'article':
+      return <ArticleScreen key={route.id} id={route.id} />;
     case 'workout':
       return <WorkoutScreen key={`${route.exerciseId}-${route.run?.index ?? ''}`} exerciseId={route.exerciseId} run={route.run} />;
     case 'summary':

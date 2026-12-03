@@ -168,3 +168,33 @@ export async function addScan(s: ScanRecord): Promise<ScanRecord[]> {
 export async function replaceScans(list: ScanRecord[]): Promise<void> {
   await AsyncStorage.setItem(SCANS_KEY, JSON.stringify(list.slice(0, MAX_SCANS)));
 }
+
+// ---------------------------------------------------------------- one-time flags
+
+/** Simple yes/no flags such as "seen the phone placement tips" (key is namespaced pc_flag_*). */
+export async function loadFlag(name: string): Promise<boolean> {
+  return (await AsyncStorage.getItem(`pc_flag_${name}`)) === '1';
+}
+
+export async function saveFlag(name: string): Promise<void> {
+  await AsyncStorage.setItem(`pc_flag_${name}`, '1');
+}
+
+// ---------------------------------------------------------------- Learn feed
+
+const READ_KEY = 'pc_read';
+
+/** Ids of articles the user has opened. */
+export async function loadReadArticles(): Promise<string[]> {
+  try {
+    const v = JSON.parse((await AsyncStorage.getItem(READ_KEY)) ?? '[]');
+    return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function markArticleRead(id: string): Promise<void> {
+  const list = await loadReadArticles();
+  if (!list.includes(id)) await AsyncStorage.setItem(READ_KEY, JSON.stringify([...list, id]));
+}
