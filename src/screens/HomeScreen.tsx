@@ -428,6 +428,45 @@ export function HomeScreen() {
           </View>
         </FadeSlideIn>
 
+        <FadeSlideIn delay={80}>
+          <View style={{ gap: S.sm }}>
+            <SectionHeader title={`Badges · ${earnedCount}/${BADGES.length}`} icon="medal-outline" iconColor={C.lemonInk} />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: S.sm, paddingRight: S.lg }}>
+              {BADGES.map((b) => {
+                const p = b.progress(stats);
+                const got = p >= 1;
+                return (
+                  <View
+                    key={b.id}
+                    style={[s.badge, got && s.badgeOn]}
+                    accessible
+                    accessibilityLabel={`${b.title}: ${b.description}. ${got ? 'Earned' : `${Math.round(p * 100)} percent`}`}
+                  >
+                    <ProgressRing progress={p} size={52} stroke={4} color={got ? C.accent : C.panel3} track={C.panel2}>
+                      <MaterialCommunityIcons
+                        name={b.icon as React.ComponentProps<typeof MaterialCommunityIcons>['name']}
+                        size={24}
+                        color={got ? C.accent : C.muted}
+                      />
+                    </ProgressRing>
+                    <Text style={[s.badgeTitle, !got && { color: C.muted }]} numberOfLines={2}>
+                      {b.title}
+                    </Text>
+                  </View>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </FadeSlideIn>
+
+        <FadeSlideIn delay={110}>
+          <View style={s.statRow}>
+            <StatTile label="Streak" icon="fire" value={`${stats.bestStreak}d`} />
+            <StatTile label="Reps" icon="arm-flex-outline" value={String(totalReps)} />
+            <StatTile label="Form" icon="shield-check-outline" value={avg == null ? '–' : String(avg)} color={scoreColor(avg)} />
+          </View>
+        </FadeSlideIn>
+
         <FadeSlideIn delay={110}>
           <View style={s.sectionTitleRow}>
             <Caption icon="heart-outline">Picked for you</Caption>
@@ -485,45 +524,6 @@ export function HomeScreen() {
           </View>
           <MaterialCommunityIcons name="arrow-right" size={22} color={C.link} />
         </PressableScale>
-
-        <FadeSlideIn delay={80}>
-          <View style={{ gap: S.sm }}>
-            <SectionHeader title={`Badges · ${earnedCount}/${BADGES.length}`} icon="medal-outline" iconColor={C.lemonInk} />
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: S.sm, paddingRight: S.lg }}>
-              {BADGES.map((b) => {
-                const p = b.progress(stats);
-                const got = p >= 1;
-                return (
-                  <View
-                    key={b.id}
-                    style={[s.badge, got && s.badgeOn]}
-                    accessible
-                    accessibilityLabel={`${b.title}: ${b.description}. ${got ? 'Earned' : `${Math.round(p * 100)} percent`}`}
-                  >
-                    <ProgressRing progress={p} size={52} stroke={4} color={got ? C.accent : C.panel3} track={C.panel2}>
-                      <MaterialCommunityIcons
-                        name={b.icon as React.ComponentProps<typeof MaterialCommunityIcons>['name']}
-                        size={24}
-                        color={got ? C.accent : C.muted}
-                      />
-                    </ProgressRing>
-                    <Text style={[s.badgeTitle, !got && { color: C.muted }]} numberOfLines={2}>
-                      {b.title}
-                    </Text>
-                  </View>
-                );
-              })}
-            </ScrollView>
-          </View>
-        </FadeSlideIn>
-
-        <FadeSlideIn delay={110}>
-          <View style={s.statRow}>
-            <StatTile label="Streak" icon="fire" value={`${stats.bestStreak}d`} />
-            <StatTile label="Reps" icon="arm-flex-outline" value={String(totalReps)} />
-            <StatTile label="Form" icon="shield-check-outline" value={avg == null ? '–' : String(avg)} color={scoreColor(avg)} />
-          </View>
-        </FadeSlideIn>
 
       </ScrollView>
 
