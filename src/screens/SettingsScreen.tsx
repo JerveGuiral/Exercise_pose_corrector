@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button, Caption, Card, Chip, ConfirmModal, FadeSlideIn, Header, Stepper } from '../components/ui';
 import { DEFAULT_SETTINGS, type WorkoutSettings } from '../core/models';
-import { POSTURE_INTERVALS, type ReminderPrefs } from '../core/reminderPlan';
+import { POSTURE_INTERVALS, type ReminderPrefs, daysLabel, postureDays } from '../core/reminderPlan';
 import { useNav } from '../navigation';
 import { TALK_HINT, TALK_LABEL, TALK_LEVELS } from '../core/talk';
 import { VOICE_HELP } from '../core/voice';
@@ -17,6 +17,17 @@ const hourLabel = (h: number) => `${((h + 11) % 12) + 1} ${h < 12 ? 'am' : 'pm'}
 const timeLabel = (h: number, m: number) => `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
 import { C, themed } from '../theme';
 import { Text } from '../components/Text';
+
+/** Posture nudge day chips, Monday first (1 = Sunday … 7 = Saturday). */
+const DAY_CHIPS = [
+  { id: 2, label: 'M', name: 'Monday' },
+  { id: 3, label: 'T', name: 'Tuesday' },
+  { id: 4, label: 'W', name: 'Wednesday' },
+  { id: 5, label: 'T', name: 'Thursday' },
+  { id: 6, label: 'F', name: 'Friday' },
+  { id: 7, label: 'S', name: 'Saturday' },
+  { id: 1, label: 'S', name: 'Sunday' },
+];
 
 export function SettingsScreen() {
   const nav = useNav();
@@ -100,12 +111,30 @@ export function SettingsScreen() {
               <Toggle
                 icon="human-handsup"
                 label="Posture nudges"
-                hint={r.posture ? `Weekdays, every ${r.postureEveryMin} min, ${hourLabel(r.postureStartHour)} to ${hourLabel(r.postureEndHour)}` : 'Off'}
+                hint={r.posture ? `${daysLabel(postureDays(r))}, every ${r.postureEveryMin} min, ${hourLabel(r.postureStartHour)} to ${hourLabel(r.postureEndHour)}. Tap one for a 10-second check.` : 'Off'}
                 value={r.posture}
                 onChange={(v) => setReminders({ posture: v })}
               />
               {r.posture && (
                 <View style={{ gap: 6, paddingBottom: 8 }}>
+                  <View style={st.chipRow}>
+                    {DAY_CHIPS.map((d) => {
+                      const days = postureDays(r);
+                      const on = days.includes(d.id);
+                      return (
+                        <Chip
+                          key={d.id}
+                          label={d.label}
+                          selected={on}
+                          onPress={() => {
+                            const next = on ? days.filter((x) => x !== d.id) : [...days, d.id];
+                            if (next.length) setReminders({ postureDays: next });
+                          }}
+                          accessibilityLabel={`${d.name}: ${on ? 'on' : 'off'}`}
+                        />
+                      );
+                    })}
+                  </View>
                   <View style={st.chipRow}>
                     {POSTURE_INTERVALS.map((m) => (
                       <Chip key={m} label={`${m} min`} selected={r.postureEveryMin === m} onPress={() => setReminders({ postureEveryMin: m })} accessibilityLabel={`Every ${m} minutes`} />

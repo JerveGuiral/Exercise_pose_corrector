@@ -28,8 +28,9 @@ export type Route =
   | { name: 'library' }
   | { name: 'wardrobe' }
   | { name: 'learn' }
+  | { name: 'spot' }
   | { name: 'article'; id: string }
-  | { name: 'workout'; exerciseId: string; run?: RoutineRun }
+  | { name: 'workout'; exerciseId: string; run?: RoutineRun; desk?: boolean }
   | { name: 'summary'; record: SessionRecord; fromHistory?: boolean; newBadges?: string[]; run?: RoutineRun; levelUps?: string[] }
   | { name: 'plan' }
   | { name: 'focus' }

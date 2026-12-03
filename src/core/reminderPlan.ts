@@ -9,11 +9,13 @@ export type ReminderPrefs = {
   daily: boolean;
   dailyHour: number;
   dailyMinute: number;
-  /** Posture nudges at a fixed interval during work/study hours, Mon–Fri. */
+  /** Posture nudges at a fixed interval during work/study hours on the chosen days. */
   posture: boolean;
   postureEveryMin: number;
   postureStartHour: number;
   postureEndHour: number;
+  /** Days for posture nudges, 1 = Sunday … 7 = Saturday. Missing = Monday to Friday. */
+  postureDays?: number[];
   /** Evening nudge when today is not done yet and a streak is at stake. */
   streakSaver: boolean;
 };
@@ -32,8 +34,26 @@ export const DEFAULT_REMINDERS: ReminderPrefs = {
 /** Interval choices; kept ≥ 45 min so the total stays under iOS's 64 pending-notification limit. */
 export const POSTURE_INTERVALS = [45, 60, 90, 120] as const;
 export const STREAK_SAVER_HOUR = 20;
-/** 12/day × 5 weekdays + daily + streak saver = 62, under iOS's limit of 64. */
+/** At most 12 nudges a day, and 60 in a week (+ daily + streak saver stays under iOS's limit of 64). */
 export const MAX_POSTURE_PER_DAY = 12;
+export const POSTURE_WEEK_BUDGET = 60;
+export const WEEKDAYS = [2, 3, 4, 5, 6];
+const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** The posture nudge days, cleaned up (valid, unique, sorted). Defaults to Monday–Friday. */
+export function postureDays(prefs: ReminderPrefs): number[] {
+  const days = [...new Set((prefs.postureDays ?? WEEKDAYS).filter((d) => Number.isInteger(d) && d >= 1 && d <= 7))].sort((a, b) => a - b);
+  return days.length ? days : WEEKDAYS;
+}
+
+/** "Every day", "Weekdays", "Weekends" or a short list like "Mon, Wed, Sat". */
+export function daysLabel(days: number[]): string {
+  const k = [...days].sort((a, b) => a - b).join(',');
+  if (k === '1,2,3,4,5,6,7') return 'Every day';
+  if (k === '2,3,4,5,6') return 'Weekdays';
+  if (k === '1,7') return 'Weekends';
+  return [...days].sort((a, b) => ((a + 5) % 7) - ((b + 5) % 7)).map((d) => DAY_SHORT[d - 1]).join(', ');
+}
 
 export type PlannedTrigger =
   | { kind: 'daily'; hour: number; minute: number }
@@ -46,23 +66,27 @@ export type PlannedNotification = {
   body: string;
   /** Where a tap should take the user. */
   exerciseId?: string;
+  /** Tap opens the 10-second posture spot-check. */
+  spot?: boolean;
   trigger: PlannedTrigger;
 };
 
 const POSTURE_LINES = [
-  'Quick check: shoulders back, chin tucked, screen at eye level.',
-  'Still sitting tall? Roll your shoulders and reset.',
-  'Time to unslouch. Ears over shoulders!',
-  'Posture break: stand up, stretch for 30 seconds.',
-  'How is your neck? Pull your chin back a little.',
+  'Sitting tall? Tap for a 10-second posture check.',
+  'Still sitting tall? Roll your shoulders, then tap for a quick check.',
+  'Time to unslouch. Ears over shoulders! Tap to check.',
+  'Posture break: stand up and stretch, or tap for a 10-second check.',
+  'How is your neck? Pull your chin back a little. Tap to check.',
 ];
 
 /** Times (minutes after midnight) between start and end hours at the given interval, end exclusive. */
 export function postureSlots(prefs: ReminderPrefs): number[] {
   const out: number[] = [];
   const window = (prefs.postureEndHour - prefs.postureStartHour) * 60;
-  // Widen the interval if needed so there are at most MAX_POSTURE_PER_DAY nudges.
-  const step = Math.max(45, prefs.postureEveryMin, Math.ceil(window / (MAX_POSTURE_PER_DAY + 1)));
+  // Widen the interval if needed so a day has at most MAX_POSTURE_PER_DAY nudges and the week
+  // stays within POSTURE_WEEK_BUDGET (more days means fewer per day).
+  const perDay = Math.min(MAX_POSTURE_PER_DAY, Math.floor(POSTURE_WEEK_BUDGET / postureDays(prefs).length));
+  const step = Math.max(45, prefs.postureEveryMin, Math.ceil(window / (perDay + 1)));
   for (let m = prefs.postureStartHour * 60 + step; m < prefs.postureEndHour * 60; m += step) out.push(m);
   return out;
 }
@@ -81,13 +105,14 @@ export function planRecurring(prefs: ReminderPrefs): PlannedNotification[] {
   if (prefs.posture) {
     const slots = postureSlots(prefs);
     let i = 0;
-    for (let weekday = 2; weekday <= 6; weekday++) {
+    for (const weekday of postureDays(prefs)) {
       for (const m of slots) {
         out.push({
           id: `posture-${weekday}-${m}`,
           title: 'Posture check',
           body: POSTURE_LINES[i++ % POSTURE_LINES.length],
           exerciseId: 'posture',
+          spot: true,
           trigger: { kind: 'weekly', weekday, hour: Math.floor(m / 60), minute: m % 60 },
         });
       }

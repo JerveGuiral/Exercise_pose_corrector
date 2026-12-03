@@ -30,6 +30,7 @@ import { LibraryScreen } from './src/screens/LibraryScreen';
 import { WardrobeScreen } from './src/screens/WardrobeScreen';
 import { ArticleScreen } from './src/screens/ArticleScreen';
 import { LearnScreen } from './src/screens/LearnScreen';
+import { SpotCheckScreen } from './src/screens/SpotCheckScreen';
 import { OnboardingScreen } from './src/screens/OnboardingScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
@@ -166,10 +167,12 @@ function Router() {
   // Tapping a reminder opens its exercise (e.g. a posture nudge opens the posture check).
   useEffect(
     () =>
-      onReminderTap(({ exerciseId, routine }) => {
+      onReminderTap(({ exerciseId, routine, spot }) => {
         const routes: Route[] = [{ name: 'home' }];
         const r = routine ? ROUTINES[routine] : undefined;
-        if (r) routes.push({ name: 'workout', exerciseId: r.steps[0].exerciseId, run: { routine: r, index: 0 } });
+        // Posture nudges open a 10-second spot-check instead of a long camera session.
+        if (spot) routes.push({ name: 'spot' });
+        else if (r) routes.push({ name: 'workout', exerciseId: r.steps[0].exerciseId, run: { routine: r, index: 0 } });
         else if (exerciseId) routes.push({ name: 'workout', exerciseId });
         reset(routes);
       }),
@@ -270,10 +273,12 @@ function screenFor(route: Route) {
       return <WardrobeScreen />;
     case 'learn':
       return <LearnScreen />;
+    case 'spot':
+      return <SpotCheckScreen />;
     case 'article':
       return <ArticleScreen key={route.id} id={route.id} />;
     case 'workout':
-      return <WorkoutScreen key={`${route.exerciseId}-${route.run?.index ?? ''}`} exerciseId={route.exerciseId} run={route.run} />;
+      return <WorkoutScreen key={`${route.exerciseId}-${route.run?.index ?? ''}`} exerciseId={route.exerciseId} run={route.run} desk={route.desk} />;
     case 'summary':
       return <SummaryScreen record={route.record} fromHistory={route.fromHistory} newBadges={route.newBadges} run={route.run} levelUps={route.levelUps} />;
     case 'history':

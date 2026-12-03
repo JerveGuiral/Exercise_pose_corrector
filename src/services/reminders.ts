@@ -61,7 +61,7 @@ function toTrigger(t: PlannedNotification['trigger']): Notifications.Notificatio
 async function schedule(n: PlannedNotification) {
   await Notifications.scheduleNotificationAsync({
     identifier: n.id,
-    content: { title: n.title, body: n.body, data: n.exerciseId ? { exerciseId: n.exerciseId } : {} },
+    content: { title: n.title, body: n.body, data: { ...(n.exerciseId ? { exerciseId: n.exerciseId } : {}), ...(n.spot ? { spot: true } : {}) } },
     trigger: toTrigger(n.trigger),
   });
 }
@@ -107,7 +107,7 @@ export async function cancelFocusEnd(): Promise<void> {
   await Notifications.cancelScheduledNotificationAsync(FOCUS_ID).catch(() => {});
 }
 
-export type ReminderTarget = { exerciseId: string | null; routine: string | null };
+export type ReminderTarget = { exerciseId: string | null; routine: string | null; spot: boolean };
 
 /** Calls `onOpen` when the user taps a reminder (including the one that launched the app). */
 export function onReminderTap(onOpen: (target: ReminderTarget) => void): () => void {
@@ -115,7 +115,7 @@ export function onReminderTap(onOpen: (target: ReminderTarget) => void): () => v
     if (!r) return;
     const data = r.notification.request.content.data ?? {};
     const str = (v: unknown) => (typeof v === 'string' ? v : null);
-    onOpen({ exerciseId: str(data.exerciseId), routine: str(data.routine) });
+    onOpen({ exerciseId: str(data.exerciseId), routine: str(data.routine), spot: data.spot === true });
   };
   const last = Notifications.getLastNotificationResponse();
   if (last) {

@@ -132,6 +132,8 @@ export function HomeScreen() {
   const avg = recentScores.length ? Math.round(recentScores.reduce((a, b) => a + b, 0) / recentScores.length) : null;
 
   const picks = useMemo(() => rankExercises(prefs).slice(0, 6), [prefs]);
+  // People who came for posture or neck pain see their posture tools first.
+  const postureFirst = prefs.goals[0] === 'posture' || prefs.goals[0] === 'pain';
   // Learn feed: today's featured read, then a few more (unread and matching your goals first).
   const featured = useMemo(() => featuredArticle(new Date(), prefs.goals), [prefs.goals]);
   const feed = useMemo(() => articlesFor(prefs.goals, readIds, featured.id).slice(0, 6), [prefs.goals, readIds, featured.id]);
@@ -173,6 +175,59 @@ export function HomeScreen() {
             <Text style={[s.streakNum, tabular, streak.days > 0 && { color: C.coral }]}>{streak.days}</Text>
           </Pressable>
         </View>
+        {postureFirst && (
+          <FadeSlideIn delay={0}>
+            <GradientCard from={CATEGORY.posture.grad[0]} to={CATEGORY.posture.grad[1]} style={s.postureCard}>
+              <Text style={s.nextCaption}>YOUR POSTURE</Text>
+              <Text style={s.nextTitle}>How are you sitting right now?</Text>
+              <PressableScale onPress={() => nav.push({ name: 'spot' })} style={s.postureMain} accessibilityLabel="10-second posture check">
+                <MaterialCommunityIcons name="camera-front-variant" size={24} color={CATEGORY.posture.ink} />
+                <View style={{ flex: 1 }}>
+                  <Text style={s.postureMainTitle}>10-second check</Text>
+                  <Text style={s.postureMainSub}>Quick verdict, then back to work</Text>
+                </View>
+                <MaterialCommunityIcons name="play-circle" size={30} color={CATEGORY.posture.ink} />
+              </PressableScale>
+              <View style={s.postureRow}>
+                <PressableScale onPress={() => nav.push({ name: 'workout', exerciseId: 'posture', desk: true })} style={s.postureSmall} accessibilityLabel="Desk mode: watches your posture while you study or work">
+                  <MaterialCommunityIcons name="monitor-dashboard" size={22} color="#FFFFFF" />
+                  <Text style={s.postureSmallTitle}>Desk mode</Text>
+                  <Text style={s.postureSmallSub}>Watch me while I work</Text>
+                </PressableScale>
+                <PressableScale onPress={() => nav.push({ name: 'scan' })} style={s.postureSmall} accessibilityLabel={lastScan ? `Posture scan. Last score ${lastScan.score}` : 'Posture scan'}>
+                  <MaterialCommunityIcons name="human-handsup" size={22} color="#FFFFFF" />
+                  <Text style={s.postureSmallTitle}>{scanDue ? 'Scan due' : 'Posture scan'}</Text>
+                  <Text style={s.postureSmallSub}>{lastScan ? `Last score ${lastScan.score}` : 'Score in 20 s'}</Text>
+                </PressableScale>
+              </View>
+            </GradientCard>
+          </FadeSlideIn>
+        )}
+
+        <FadeSlideIn delay={20}>
+          <GradientCard from={C.accentDeep} to="#7357F5" style={s.nextCard}>
+            <View style={s.nextHead}>
+              <View style={s.nextIcon}>
+                <ExerciseIcon id={next.exerciseId} size={30} color={C.accentInk} />
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={s.nextCaption}>{next.run?.plan ? 'TODAY’S PLAN' : next.run ? 'QUICK FIX' : streak.todayDone ? 'BONUS ROUND' : 'NEXT UP'}</Text>
+                <Text style={s.nextTitle}>{next.title}</Text>
+              </View>
+            </View>
+            <Text style={s.nextReason}>{next.reason}</Text>
+            <Pressable
+              onPress={startNext}
+              accessibilityRole="button"
+              accessibilityLabel={`Start ${next.title}`}
+              style={({ pressed }) => [s.nextBtn, pressed && { transform: [{ scale: 0.97 }], opacity: 0.92 }]}
+            >
+              <MaterialCommunityIcons name="play" size={22} color={C.link} />
+              <Text style={s.nextBtnText}>Start now</Text>
+            </Pressable>
+          </GradientCard>
+        </FadeSlideIn>
+
         <FadeSlideIn delay={0}>
           <Pressable
             onPress={() => nav.switchTab('profile')}
@@ -210,30 +265,6 @@ export function HomeScreen() {
             </View>
             </GradientCard>
           </Pressable>
-        </FadeSlideIn>
-
-        <FadeSlideIn delay={20}>
-          <GradientCard from={C.accentDeep} to="#7357F5" style={s.nextCard}>
-            <View style={s.nextHead}>
-              <View style={s.nextIcon}>
-                <ExerciseIcon id={next.exerciseId} size={30} color={C.accentInk} />
-              </View>
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={s.nextCaption}>{next.run?.plan ? 'TODAY’S PLAN' : next.run ? 'QUICK FIX' : streak.todayDone ? 'BONUS ROUND' : 'NEXT UP'}</Text>
-                <Text style={s.nextTitle}>{next.title}</Text>
-              </View>
-            </View>
-            <Text style={s.nextReason}>{next.reason}</Text>
-            <Pressable
-              onPress={startNext}
-              accessibilityRole="button"
-              accessibilityLabel={`Start ${next.title}`}
-              style={({ pressed }) => [s.nextBtn, pressed && { transform: [{ scale: 0.97 }], opacity: 0.92 }]}
-            >
-              <MaterialCommunityIcons name="play" size={22} color={C.link} />
-              <Text style={s.nextBtnText}>Start now</Text>
-            </Pressable>
-          </GradientCard>
         </FadeSlideIn>
 
         <FadeSlideIn delay={25}>
@@ -297,27 +328,30 @@ export function HomeScreen() {
           </Pressable>
         </FadeSlideIn>
 
-        <FadeSlideIn delay={40}>
-          <Pressable
-            onPress={() => nav.push({ name: 'scan' })}
-            accessibilityRole="button"
-            accessibilityLabel={lastScan ? `Posture scan. Last score ${lastScan.score}` : 'Posture scan. Get your posture score in 20 seconds'}
-            style={({ pressed }) => [s.focusRow, pressed && { opacity: 0.85 }]}
-          >
-            <View style={[s.focusIcon, { backgroundColor: C.mint }]}>
-              <MaterialCommunityIcons name="human-handsup" size={22} color={C.mintInk} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={s.focusTitle}>{scanDue ? 'Time for your posture scan' : 'Posture Scan'}</Text>
-              <Text style={s.focusSub}>{lastScan ? `Last score ${lastScan.score} · ${daysAgo(lastScan.date)}` : 'Your posture score in 20 seconds'}</Text>
-            </View>
-            {lastScan ? (
-              <Text style={[s.scanScore, tabular, { color: scoreColor(lastScan.score) }]}>{lastScan.score}</Text>
-            ) : (
-              <MaterialCommunityIcons name="chevron-right" size={22} color={C.muted} />
-            )}
-          </Pressable>
-        </FadeSlideIn>
+        {!postureFirst && (
+          <FadeSlideIn delay={40}>
+            <Pressable
+              onPress={() => nav.push({ name: 'scan' })}
+              accessibilityRole="button"
+              accessibilityLabel={lastScan ? `Posture scan. Last score ${lastScan.score}` : 'Posture scan. Get your posture score in 20 seconds'}
+              style={({ pressed }) => [s.focusRow, pressed && { opacity: 0.85 }]}
+            >
+              <View style={[s.focusIcon, { backgroundColor: C.mint }]}>
+                <MaterialCommunityIcons name="human-handsup" size={22} color={C.mintInk} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.focusTitle}>{scanDue ? 'Time for your posture scan' : 'Posture Scan'}</Text>
+                <Text style={s.focusSub}>{lastScan ? `Last score ${lastScan.score} · ${daysAgo(lastScan.date)}` : 'Your posture score in 20 seconds'}</Text>
+              </View>
+              {lastScan ? (
+                <Text style={[s.scanScore, tabular, { color: scoreColor(lastScan.score) }]}>{lastScan.score}</Text>
+              ) : (
+                <MaterialCommunityIcons name="chevron-right" size={22} color={C.muted} />
+              )}
+            </Pressable>
+          </FadeSlideIn>
+
+        )}
 
         <FadeSlideIn delay={50}>
           <View style={s.weekCard}>
@@ -394,45 +428,6 @@ export function HomeScreen() {
           </View>
         </FadeSlideIn>
 
-        <FadeSlideIn delay={80}>
-          <View style={{ gap: S.sm }}>
-            <SectionHeader title={`Badges · ${earnedCount}/${BADGES.length}`} icon="medal-outline" iconColor={C.lemonInk} />
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: S.sm, paddingRight: S.lg }}>
-              {BADGES.map((b) => {
-                const p = b.progress(stats);
-                const got = p >= 1;
-                return (
-                  <View
-                    key={b.id}
-                    style={[s.badge, got && s.badgeOn]}
-                    accessible
-                    accessibilityLabel={`${b.title}: ${b.description}. ${got ? 'Earned' : `${Math.round(p * 100)} percent`}`}
-                  >
-                    <ProgressRing progress={p} size={52} stroke={4} color={got ? C.accent : C.panel3} track={C.panel2}>
-                      <MaterialCommunityIcons
-                        name={b.icon as React.ComponentProps<typeof MaterialCommunityIcons>['name']}
-                        size={24}
-                        color={got ? C.accent : C.muted}
-                      />
-                    </ProgressRing>
-                    <Text style={[s.badgeTitle, !got && { color: C.muted }]} numberOfLines={2}>
-                      {b.title}
-                    </Text>
-                  </View>
-                );
-              })}
-            </ScrollView>
-          </View>
-        </FadeSlideIn>
-
-        <FadeSlideIn delay={110}>
-          <View style={s.statRow}>
-            <StatTile label="Streak" icon="fire" value={`${stats.bestStreak}d`} />
-            <StatTile label="Reps" icon="arm-flex-outline" value={String(totalReps)} />
-            <StatTile label="Form" icon="shield-check-outline" value={avg == null ? '–' : String(avg)} color={scoreColor(avg)} />
-          </View>
-        </FadeSlideIn>
-
         <FadeSlideIn delay={110}>
           <View style={s.sectionTitleRow}>
             <Caption icon="heart-outline">Picked for you</Caption>
@@ -490,6 +485,46 @@ export function HomeScreen() {
           </View>
           <MaterialCommunityIcons name="arrow-right" size={22} color={C.link} />
         </PressableScale>
+
+        <FadeSlideIn delay={80}>
+          <View style={{ gap: S.sm }}>
+            <SectionHeader title={`Badges · ${earnedCount}/${BADGES.length}`} icon="medal-outline" iconColor={C.lemonInk} />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: S.sm, paddingRight: S.lg }}>
+              {BADGES.map((b) => {
+                const p = b.progress(stats);
+                const got = p >= 1;
+                return (
+                  <View
+                    key={b.id}
+                    style={[s.badge, got && s.badgeOn]}
+                    accessible
+                    accessibilityLabel={`${b.title}: ${b.description}. ${got ? 'Earned' : `${Math.round(p * 100)} percent`}`}
+                  >
+                    <ProgressRing progress={p} size={52} stroke={4} color={got ? C.accent : C.panel3} track={C.panel2}>
+                      <MaterialCommunityIcons
+                        name={b.icon as React.ComponentProps<typeof MaterialCommunityIcons>['name']}
+                        size={24}
+                        color={got ? C.accent : C.muted}
+                      />
+                    </ProgressRing>
+                    <Text style={[s.badgeTitle, !got && { color: C.muted }]} numberOfLines={2}>
+                      {b.title}
+                    </Text>
+                  </View>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </FadeSlideIn>
+
+        <FadeSlideIn delay={110}>
+          <View style={s.statRow}>
+            <StatTile label="Streak" icon="fire" value={`${stats.bestStreak}d`} />
+            <StatTile label="Reps" icon="arm-flex-outline" value={String(totalReps)} />
+            <StatTile label="Form" icon="shield-check-outline" value={avg == null ? '–' : String(avg)} color={scoreColor(avg)} />
+          </View>
+        </FadeSlideIn>
+
       </ScrollView>
 
       <ExerciseSheet
@@ -531,6 +566,14 @@ const s = themed(() => StyleSheet.create({
   streakPillOn: { backgroundColor: C.coralSoft, borderColor: C.coral },
   streakNum: { color: C.muted, fontSize: 18, fontWeight: '900' },
   nextCard: { padding: S.xl, gap: S.md },
+  postureCard: { padding: S.xl, gap: S.md, borderRadius: R.xxl, ...SHADOW.md },
+  postureMain: { flexDirection: 'row', alignItems: 'center', gap: S.md, backgroundColor: '#FFFFFF', borderRadius: R.lg, padding: S.md, minHeight: 64 },
+  postureMainTitle: { color: '#10302B', fontSize: 17, fontWeight: '900' },
+  postureMainSub: { color: '#3D5B55', fontSize: 13, fontWeight: '600' },
+  postureRow: { flexDirection: 'row', gap: S.sm },
+  postureSmall: { flex: 1, gap: 2, backgroundColor: 'rgba(255,255,255,0.16)', borderRadius: R.lg, padding: S.md, minHeight: 84 },
+  postureSmallTitle: { color: '#FFFFFF', fontSize: 15, fontWeight: '900', marginTop: 4 },
+  postureSmallSub: { color: 'rgba(255,255,255,0.88)', fontSize: 12, fontWeight: '600' },
   nextHead: { flexDirection: 'row', alignItems: 'center', gap: S.md },
   nextIcon: { width: 56, height: 56, borderRadius: R.lg, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' },
   nextCaption: { ...T.caption, color: 'rgba(255,255,255,0.85)' },

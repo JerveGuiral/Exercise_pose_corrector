@@ -24,14 +24,15 @@ export const PLAN_TEMPLATES: PlanTemplate[] = [
   {
     id: 'desk',
     title: 'Desk Reset',
-    subtitle: 'For students and office workers. Undo the hunch in 10 minutes a day.',
+    subtitle: 'For students and office workers. Gentle neck, shoulder and back work to undo the hunch.',
     icon: 'chair-rolling',
     weeks: 4,
     perWeek: 3,
     sessions: [
-      { title: 'Neck & upper back', steps: [{ exerciseId: 'chintuck', base: 20 }, { exerciseId: 'yraise', base: 8 }, { exerciseId: 'press', base: 8 }] },
-      { title: 'Core & posture', steps: [{ exerciseId: 'yraise', base: 8 }, { exerciseId: 'plank', base: 20 }, { exerciseId: 'squat', base: 8 }] },
-      { title: 'Full reset', steps: [{ exerciseId: 'chintuck', base: 20 }, { exerciseId: 'pushup', base: 5 }, { exerciseId: 'plank', base: 20 }] },
+      // Gentle on a sore neck and shoulders: no overhead pressing or full push-ups.
+      { title: 'Neck & upper back', steps: [{ exerciseId: 'chintuck', base: 20 }, { exerciseId: 'neckstretch', base: 20 }, { exerciseId: 'yraise', base: 8 }] },
+      { title: 'Shoulders & core', steps: [{ exerciseId: 'shrug', base: 10 }, { exerciseId: 'yraise', base: 8 }, { exerciseId: 'plank', base: 20 }] },
+      { title: 'Full reset', steps: [{ exerciseId: 'chintuck', base: 20 }, { exerciseId: 'sidebend', base: 8 }, { exerciseId: 'bridge', base: 8 }] },
     ],
   },
   {

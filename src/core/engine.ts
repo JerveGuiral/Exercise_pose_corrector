@@ -33,6 +33,13 @@ export class WorkoutEngine {
   readonly settings: WorkoutSettings;
   onSpeak?: (message: string, force: boolean) => void;
   onSignal?: (signal: Signal) => void;
+  /** Called with the new good-posture baseline after calibrating, so it can be saved. */
+  onCalibrated?: (baseline: number) => void;
+  /** Posture monitor: length of the session in minutes (desk mode can make it longer). */
+  monitorMinutes: number;
+  /** Posture monitor: slouch this long before an alert, then at most one alert per alertEveryMs. */
+  alertAfterMs = 8000;
+  alertEveryMs = 20000;
   readonly ctx: ReadContext = {};
   /** Decides which coaching lines are worth saying (see talk.ts). */
   readonly talk: TalkPolicy;
@@ -127,6 +134,7 @@ export class WorkoutEngine {
     this.exercise = exercise;
     this.settings = settings;
     this.talk = new TalkPolicy(settings.coachTalk ?? 'normal');
+    this.monitorMinutes = settings.monitorMinutes;
   }
 
   subscribe = (fn: () => void): (() => void) => {
@@ -154,7 +162,7 @@ export class WorkoutEngine {
 
   get target(): number {
     const k = this.exercise.kind;
-    return k === 'reps' ? this.settings.targetReps : k === 'hold' ? this.settings.holdSeconds : this.settings.monitorMinutes;
+    return k === 'reps' ? this.settings.targetReps : k === 'hold' ? this.settings.holdSeconds : this.monitorMinutes;
   }
 
   get restSecondsLeft(): number {
@@ -202,7 +210,7 @@ export class WorkoutEngine {
       case 'hold':
         return `${Math.floor(this.holdMs / 1000)} / ${this.settings.holdSeconds}s`;
       case 'monitor':
-        return `${formatDuration(this.goodMs + this.badMs)} / ${this.settings.monitorMinutes}:00`;
+        return `${formatDuration(this.goodMs + this.badMs)} / ${this.monitorMinutes}:00`;
     }
   }
 
@@ -235,16 +243,21 @@ export class WorkoutEngine {
     this.emit();
   }
 
-  calibratePosture(): void {
+  /** Saves the current (front-view) posture as good posture. Returns false if it can't be measured right now. */
+  calibratePosture(): boolean {
     const r = this.ctx.lastFrontRatio;
     if (r === undefined) {
       this.setBanner('Face the camera with your head and shoulders visible, then calibrate', 'info');
+      this.emit();
+      return false;
     } else {
       this.ctx.postureBaseline = r;
+      this.onCalibrated?.(r);
       this.setBanner('Calibrated. This is your good posture', 'good');
       this.say('command', 'Calibrated');
     }
     this.emit();
+    return true;
   }
 
   reset(): void {
@@ -310,7 +323,8 @@ export class WorkoutEngine {
 
   /** Feed one camera frame. `raw` is null when no person was found. */
   process(raw: Pt[] | null, dtMs: number): void {
-    const dt = Math.max(0, Math.min(250, dtMs));
+    // Capped so a stall doesn't count as time; high enough for desk mode's ~5 frames per second.
+    const dt = Math.max(0, Math.min(400, dtMs));
     this.clockMs += dt;
     if (this.counting && !this.resting) this.activeMs += dt;
     if (this.resting) this.tickRest();
@@ -563,7 +577,7 @@ export class WorkoutEngine {
       }
       this.badMs += dt;
       this.badStreakMs += dt;
-      if (this.badStreakMs > 4000 && this.clockMs - this.lastAlertMs > 9000) {
+      if (this.badStreakMs > this.alertAfterMs && this.clockMs - this.lastAlertMs > this.alertEveryMs) {
         this.lastAlertMs = this.clockMs;
         this.say('fault', active[0].msg, 'bad');
         this.onSignal?.('faulty');
@@ -573,7 +587,7 @@ export class WorkoutEngine {
       this.badStreakMs = 0;
       this.setBanner('Good posture', 'good');
     }
-    if (!this.monitorDoneSaid && this.goodMs + this.badMs >= this.settings.monitorMinutes * 60000) {
+    if (!this.monitorDoneSaid && this.goodMs + this.badMs >= this.monitorMinutes * 60000) {
       this.monitorDoneSaid = true;
       this.say('set', 'Posture session complete. Time to stand up and stretch.');
       this.onSignal?.('workoutDone');

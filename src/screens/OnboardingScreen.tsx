@@ -113,12 +113,16 @@ export function OnboardingScreen({ returning = false }: { returning?: boolean })
     await savePlan(startPlan(planFor(prefs), new Date(), planSetsFor(prefs))).catch(() => {});
   };
 
-  const finish = async (startNow: boolean) => {
+  const finish = async (mode: 'session' | 'spot' | 'explore') => {
     await saveOnboarded();
     const plan = startPlan(planFor(prefs), new Date(), planSetsFor(prefs));
     const ps = nextSession(plan)!;
+    if (mode === 'spot') {
+      nav.reset([{ name: 'home' }, { name: 'spot' }]);
+      return;
+    }
     nav.reset(
-      startNow
+      mode === 'session'
         ? [
             { name: 'home' },
             {
@@ -295,8 +299,9 @@ export function OnboardingScreen({ returning = false }: { returning?: boolean })
           )}
           {step === 'ready' && (
             <>
-              <Button label="Start my first session" icon="play" onPress={() => finish(true)} />
-              <Button label="Explore the app first" variant="outline" onPress={() => finish(false)} />
+              {postureFocus && <Button label="Check my posture (10 seconds)" icon="camera-front-variant" onPress={() => finish('spot')} />}
+              <Button label="Start my first session" icon="play" variant={postureFocus ? 'outline' : 'primary'} onPress={() => finish('session')} />
+              <Button label="Explore the app first" variant="outline" onPress={() => finish('explore')} />
             </>
           )}
         </View>
@@ -701,7 +706,7 @@ function Building({ prefs, avatar, onStart, onDone }: { prefs: Prefs; avatar: Av
   useEffect(() => {
     onStart().catch(() => {});
     const start = Date.now();
-    const D = prefersReducedMotion() ? 700 : 2800;
+    const D = prefersReducedMotion() ? 500 : 1400;
     let done = false;
     const id = setInterval(() => {
       const t = Math.min(1, (Date.now() - start) / D);
@@ -709,7 +714,7 @@ function Building({ prefs, avatar, onStart, onDone }: { prefs: Prefs; avatar: Av
       if (t >= 1 && !done) {
         done = true;
         clearInterval(id);
-        setTimeout(onDone, 450);
+        setTimeout(onDone, 250);
       }
     }, 33);
     return () => clearInterval(id);

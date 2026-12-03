@@ -198,3 +198,24 @@ export async function markArticleRead(id: string): Promise<void> {
   const list = await loadReadArticles();
   if (!list.includes(id)) await AsyncStorage.setItem(READ_KEY, JSON.stringify([...list, id]));
 }
+
+// ---------------------------------------------------------------- posture calibration
+
+const BASELINE_KEY = 'pc_posture_baseline';
+
+/**
+ * The user's good-posture baseline (head height relative to shoulder width, front view), so they
+ * don't have to calibrate every session. It depends on where the phone is, so it can be redone.
+ */
+export async function loadPostureBaseline(): Promise<number | undefined> {
+  try {
+    const v = JSON.parse((await AsyncStorage.getItem(BASELINE_KEY)) ?? 'null');
+    return v && typeof v.ratio === 'number' && Number.isFinite(v.ratio) && v.ratio > 0 ? v.ratio : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function savePostureBaseline(ratio: number): Promise<void> {
+  await AsyncStorage.setItem(BASELINE_KEY, JSON.stringify({ ratio, at: new Date().toISOString() }));
+}

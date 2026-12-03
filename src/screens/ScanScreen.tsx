@@ -7,7 +7,7 @@ import { useCameraPermission } from 'react-native-vision-camera';
 
 import { PoseCamera, type PoseFrame } from '../camera/PoseCamera';
 import { SetupGhost } from '../camera/SetupGhost';
-import { SkeletonOverlay } from '../camera/SkeletonOverlay';
+import { LiveSkeletonView, usePointStore } from '../camera/LivePoints';
 import { Mascot } from '../components/Mascot';
 import { SkeletonReplay } from '../components/SkeletonReplay';
 import { Text } from '../components/Text';
@@ -63,7 +63,10 @@ export function ScanScreen() {
   const { hasPermission, requestPermission } = useCameraPermission();
 
   const [phase, setPhase] = useState<ScanPhase | 'result'>('front');
-  const [points, setPoints] = useState<Pt[] | null>(null);
+  // Points go to a small store so only the skeleton redraws each frame, not the whole screen.
+  const points = usePointStore();
+  const [cam, setCam] = useState<'front' | 'back'>('front');
+  const shownProgress = useRef(0);
   const [frame, setFrame] = useState({ w: 0, h: 0 });
   const [view, setView] = useState({ w: 0, h: 0 });
   const [hint, setHint] = useState('Step in front of the camera');
@@ -124,17 +127,24 @@ export function ScanScreen() {
     if (capture.current) {
       if (!chk.ok || !p) {
         capture.current = null; // moved out of position: start this view again
+        shownProgress.current = 0;
         setProgress(0);
         still.reset();
         return;
       }
       capture.current.frames.push(p);
       capture.current.ms += dt;
-      setProgress(Math.min(1, capture.current.ms / CAPTURE_MS));
+      // Update the bar in 5% steps instead of on every frame.
+      const pr = Math.round(Math.min(1, capture.current.ms / CAPTURE_MS) * 20) / 20;
+      if (pr !== shownProgress.current) {
+        shownProgress.current = pr;
+        setProgress(pr);
+      }
       if (capture.current.ms >= CAPTURE_MS) {
         captured.current[phase] = averagePose(capture.current.frames);
         capture.current = null;
         still.reset();
+        shownProgress.current = 0;
         setProgress(0);
         coach.signal('setDone');
         if (phase === 'front') setPhase('side');
@@ -152,15 +162,16 @@ export function ScanScreen() {
     lastAt.current = now;
     setFrame((cur) => (cur.w === f.frameWidth && cur.h === f.frameHeight ? cur : { w: f.frameWidth, h: f.frameHeight }));
     const p = decodeMoveNet(f.keypoints, f.frameWidth, f.frameHeight);
-    setPoints(p);
+    points.set(p);
     step.current(p, dt);
-  }, []);
+  }, [points]);
 
   const restart = () => {
     captured.current = { front: null, side: null };
     capture.current = null;
     still.reset();
     setRecord(null);
+    shownProgress.current = 0;
     setProgress(0);
     setPhase('front');
   };
@@ -183,20 +194,9 @@ export function ScanScreen() {
   return (
     <SafeAreaView style={s.screen} edges={['top', 'bottom']}>
       <View style={s.stage} onLayout={(e) => setView({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
-        <PoseCamera facing="front" isActive={phase !== 'result'} onPose={onPose} />
+        <PoseCamera facing={cam} isActive={phase !== 'result'} onPose={onPose} />
         {!capturing && <SetupGhost width={view.w} height={view.h} view="upper" facing={phase === 'side' ? 'side' : 'front'} ok={ok} />}
-        <SkeletonOverlay
-          points={points}
-          frameWidth={frame.w}
-          frameHeight={frame.h}
-          viewWidth={view.w}
-          viewHeight={view.h}
-          mirrored
-          highlighted={new Set()}
-          labels={[]}
-          showAngles={false}
-          showNeck
-        />
+        <LiveSkeletonView store={points} frameWidth={frame.w} frameHeight={frame.h} viewWidth={view.w} viewHeight={view.h} mirrored={cam === 'front'} showNeck />
         <View style={s.topBar}>
           <Pressable onPress={nav.back} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back" style={s.backCircle}>
             <MaterialCommunityIcons name="arrow-left" size={22} color={C.onDark} />
@@ -204,6 +204,19 @@ export function ScanScreen() {
           <View style={s.stepPill}>
             <Text style={s.stepText}>{STEP_TEXT[phase as ScanPhase].title}</Text>
           </View>
+          <View style={{ flex: 1 }} />
+          <Pressable
+            onPress={() => {
+              lastAt.current = null;
+              setCam((c) => (c === 'front' ? 'back' : 'front'));
+            }}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel={cam === 'front' ? 'Switch to the back camera (someone else holds the phone)' : 'Switch to the front camera'}
+            style={s.backCircle}
+          >
+            <MaterialCommunityIcons name="camera-flip-outline" size={22} color={C.onDark} />
+          </Pressable>
         </View>
       </View>
 
@@ -222,7 +235,7 @@ export function ScanScreen() {
             </View>
           </View>
         </View>
-        <Text style={s.note}>Screening only, not a medical assessment. No photo or video is saved.</Text>
+        <Text style={s.note}>Screening only, not a medical assessment. For a fair before/after, put the phone in the same spot each time. No photo or video is saved.</Text>
       </View>
     </SafeAreaView>
   );

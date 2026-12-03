@@ -40,6 +40,8 @@ type Props = {
   isActive: boolean;
   onPose: (frame: PoseFrame) => void;
   style?: ViewStyle;
+  /** Analyse at most this many frames per second (desk mode saves battery and heat). Default: every frame. */
+  maxFps?: number;
 };
 
 type ModelState =
@@ -47,7 +49,7 @@ type ModelState =
   | { state: 'loaded'; model: TfliteModel }
   | { state: 'error'; error: unknown };
 
-export function PoseCamera({ facing, isActive, onPose, style }: Props) {
+export function PoseCamera({ facing, isActive, onPose, style, maxFps }: Props) {
   const device = useCameraDevice(facing);
   const [modelState, setModelState] = useState<ModelState>({ state: 'loading' });
 
@@ -74,11 +76,11 @@ export function PoseCamera({ facing, isActive, onPose, style }: Props) {
   if (modelState.state !== 'loaded' || !device) {
     return <Notice style={style} text={device ? 'Loading pose model…' : 'Looking for a camera…'} busy />;
   }
-  return <ResizerGate style={style} device={device} model={modelState.model} isActive={isActive} onPose={onPose} />;
+  return <ResizerGate style={style} device={device} model={modelState.model} isActive={isActive} onPose={onPose} maxFps={maxFps} />;
 }
 
 /** Waits until the GPU resizer is ready so the frame callback never sees it missing. */
-function ResizerGate(props: { device: any; model: any; isActive: boolean; onPose: (f: PoseFrame) => void; style?: ViewStyle }) {
+function ResizerGate(props: { device: any; model: any; isActive: boolean; onPose: (f: PoseFrame) => void; style?: ViewStyle; maxFps?: number }) {
   const r: any = useResizer({
     width: INPUT_SIZE,
     height: INPUT_SIZE,
@@ -112,6 +114,7 @@ function TrackingCamera({
   isActive,
   onPose,
   style,
+  maxFps,
 }: {
   device: any;
   model: any;
@@ -120,7 +123,17 @@ function TrackingCamera({
   isActive: boolean;
   onPose: (f: PoseFrame) => void;
   style?: ViewStyle;
+  maxFps?: number;
 }) {
+  // Frame-rate cap shared with the camera thread: [minimum ms between analysed frames, last analysed at].
+  const gate = useMemo(() => createSynchronizable<[number, number]>([0, 0]), []);
+  useEffect(() => {
+    try {
+      gate.setBlocking([maxFps && maxFps > 0 ? 1000 / maxFps : 0, 0]);
+    } catch {
+      // no cap: analyse every frame
+    }
+  }, [gate, maxFps]);
   // Keep a stable function for the worklet to call, but always forward to the latest onPose.
   const latest = useRef(onPose);
   useEffect(() => {
@@ -163,6 +176,13 @@ function TrackingCamera({
     onFrame(frame: any) {
       'worklet';
       try {
+        // Skip frames over the cap before doing any work (the frame is still released below).
+        const g = gate.getDirty();
+        if (g[0] > 0) {
+          const now = Date.now();
+          if (now - g[1] < g[0]) return;
+          gate.setBlocking([g[0], now]);
+        }
         const w = frame.width as number;
         const h = frame.height as number;
         const ori = frame.orientation as string;

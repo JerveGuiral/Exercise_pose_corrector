@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useKeepAwake } from 'expo-keep-awake';
+import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Animated, AppState, Linking, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -8,7 +9,7 @@ import { useCameraPermission } from 'react-native-vision-camera';
 import { type Facing, PoseCamera, type PoseFrame } from '../camera/PoseCamera';
 import { SkeletonOverlay } from '../camera/SkeletonOverlay';
 import { Mascot } from '../components/Mascot';
-import { Button, Caption, ConfirmModal, Sheet, StatTile, useToast } from '../components/ui';
+import { Button, Caption, Chip, ConfirmModal, Sheet, StatTile, useToast } from '../components/ui';
 import { type Tone, WorkoutEngine } from '../core/engine';
 import { exerciseById } from '../core/exercises';
 import type { Framing } from '../core/framing';
@@ -29,7 +30,7 @@ import { type RoutineRun, useNav } from '../navigation';
 import { Coach } from '../services/coach';
 import { uploadSession } from '../services/cloud';
 import { refreshStreakSaver } from '../services/reminders';
-import { addSession, loadFlag, loadPlan, saveFlag, savePlan, saveReplay } from '../services/storage';
+import { addSession, loadFlag, loadPlan, loadPostureBaseline, saveFlag, savePlan, savePostureBaseline, saveReplay } from '../services/storage';
 import { C, R, SHADOW, scoreColor, tabular, themed } from '../theme';
 import { AnimatedText, Text } from '../components/Text';
 
@@ -43,13 +44,23 @@ const PLACEMENT_TIPS: { icon: React.ComponentProps<typeof MaterialCommunityIcons
   { icon: 'lightbulb-on-outline', title: 'Light in front of you', text: 'Avoid a bright window behind you. Pip needs to see your joints.' },
 ];
 
+/** Desk mode: frames analysed per second, and how long a slouch lasts before a vibration. */
+const DESK_FPS = 5;
+const DESK_ALERT_AFTER_MS = 30000;
+const DESK_ALERT_EVERY_MS = 60000;
+const DESK_TIPS: { icon: React.ComponentProps<typeof MaterialCommunityIcons>['name']; text: string }[] = [
+  { icon: 'brightness-4', text: 'The screen goes dark and Pip checks about 5 times a second: much less heat and battery.' },
+  { icon: 'volume-off', text: 'Silent: no voice. Your phone vibrates only if you slouch for 30 seconds.' },
+  { icon: 'cellphone-lock', text: 'Keep Pip Coach open on screen. Plug in the charger for long sessions.' },
+];
+
 function friendlyBanner(raw: string): string {
   if (raw.startsWith('No one detected')) return 'Step into frame so I can see you!';
   if (raw === 'Ready. Tap Start') return 'Looking good! Tap Start when ready.';
   return raw;
 }
 
-export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: RoutineRun }) {
+export function WorkoutScreen({ exerciseId, run, desk: openDesk }: { exerciseId: string; run?: RoutineRun; desk?: boolean }) {
   useKeepAwake();
   const nav = useNav();
   const { profile } = nav;
@@ -78,6 +89,47 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
   useEffect(() => {
     engine.talk.level = talkLevel;
   }, [engine, talkLevel]);
+
+  // Posture: remember the good-posture calibration between sessions.
+  const [hasBaseline, setHasBaseline] = useState(false);
+  useEffect(() => {
+    if (exercise.kind !== 'monitor') return;
+    engine.onCalibrated = (r) => {
+      setHasBaseline(true);
+      savePostureBaseline(r).catch(() => {});
+    };
+    loadPostureBaseline()
+      .then((r) => {
+        if (r !== undefined && engine.ctx.postureBaseline === undefined) {
+          engine.ctx.postureBaseline = r;
+          setHasBaseline(true);
+        }
+      })
+      .catch(() => {});
+  }, [engine, exercise.kind]);
+
+  // Desk mode (posture only): dark screen, ~5 checks a second, no voice, a vibration only after
+  // 30 s of slouching. For long study/work sessions without the heat, noise and battery drain.
+  const [desk, setDesk] = useState(false);
+  const [deskSheet, setDeskSheet] = useState(!!openDesk && exercise.kind === 'monitor');
+  const [deskMinutes, setDeskMinutes] = useState(60);
+  const deskRef = useRef(desk);
+  deskRef.current = desk;
+  useEffect(() => {
+    if (!desk) return;
+    const prev = { voice: coach.voice, haptics: coach.haptics, after: engine.alertAfterMs, every: engine.alertEveryMs, minutes: engine.monitorMinutes };
+    coach.voice = false;
+    coach.haptics = true;
+    engine.alertAfterMs = DESK_ALERT_AFTER_MS;
+    engine.alertEveryMs = DESK_ALERT_EVERY_MS;
+    engine.monitorMinutes = Math.max(engine.monitorMinutes, deskMinutes);
+    return () => {
+      coach.voice = prev.voice;
+      coach.haptics = prev.haptics;
+      engine.alertAfterMs = prev.after;
+      engine.alertEveryMs = prev.every;
+    };
+  }, [desk, deskMinutes, coach, engine]);
 
   // Eyes-free feedback: the screen edge flashes green for a clean rep and amber for a faulty one,
   // visible from the corner of your eye when you're turned away from the phone.
@@ -116,7 +168,7 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
   useEffect(() => {
     loadFlag('placement')
       .then((seen) => {
-        if (!seen) setPlaceOpen(true);
+        if (!seen && !openDesk) setPlaceOpen(true);
       })
       .catch(() => {});
   }, []);
@@ -240,6 +292,9 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
         setCountdown(0);
         starting.current = false;
         if (engine.counting) engine.pause();
+      } else if (deskRef.current && engine.hasProgress && !engine.counting && !engine.finished) {
+        // Desk mode carries on by itself when you come back to the app.
+        engine.start();
       }
     });
     return () => sub.remove();
@@ -345,7 +400,10 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
         setCountdownEnd(null);
         starting.current = false;
         coachRef.current.say('Go', true);
-        engineRef.current.start();
+        // Posture without a saved calibration: the user was asked to sit tall during the countdown.
+        const en = engineRef.current;
+        if (en.exercise.kind === 'monitor' && en.ctx.postureBaseline === undefined) en.calibratePosture();
+        en.start();
         return;
       }
       if (left !== lastShown) {
@@ -410,7 +468,7 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
     if (!gestureAllowed) hands.reset();
 
     // No hands-free start while a sheet (tips, demo, menu) is covering the camera.
-    if (settings.autoStart && !engine.counting && !engine.hasProgress && !starting.current && !placeOpen && !demoOpen && !menuOpen && !feedbackOpen) {
+    if (settings.autoStart && !engine.counting && !engine.hasProgress && !starting.current && !placeOpen && !demoOpen && !menuOpen && !feedbackOpen && !deskSheet) {
       if (still.update(engine.points, engine.positioned && fr.ok, dt)) toggleStart();
     }
   };
@@ -421,7 +479,10 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
       coach.say('I need to see you first.', true);
       return;
     }
-    engine.calibratePosture();
+    if (!engine.calibratePosture()) {
+      toast.show('Face the camera to calibrate', 'alert-circle-outline');
+      return;
+    }
     toast.show('Saved as your good posture', 'check-circle');
     coach.say('Calibrated. That is your good posture.', true);
   }, [engine, coach, toast]);
@@ -579,17 +640,29 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
             a11y: e.goodPercent == null ? 'Good posture not measured yet' : `Good posture ${e.goodPercent} percent`,
           };
 
+  const deskStatus = !poseDetected
+    ? { label: "Can't see you", color: '#8A8A8A' }
+    : countdown > 0
+      ? { label: 'Sit up tall…', color: '#8A8A8A' }
+      : !e.counting
+        ? { label: 'Paused', color: '#8A8A8A' }
+        : e.activeFaults.size
+          ? { label: 'Slouching', color: '#C98A2B' }
+          : { label: 'Sitting tall', color: '#3E9C6E' };
+
   // What Pip says in the coach row (one place for every tip).
   const needsCalibration = exercise.kind === 'monitor' && e.ctx.postureBaseline === undefined && poseDetected && framing.ok;
   const holdProgress = hands.progress > 0 ? hands.progress : framing.ok && settings.autoStart && !e.hasProgress ? still.progress : 0;
   const encouragement = exercise.kind === 'reps' ? 'Nice rhythm, keep going! 💪' : exercise.kind === 'hold' ? 'Hold steady and breathe 🫁' : 'Sitting tall, nice! 🌟';
   const tip: { text: string; sub: string; tone: Tone; mood: 'happy' | 'proud' | 'coaching' | 'cheer'; progress: number; onPress?: () => void } =
     countdown > 0
-      ? { text: 'Here we go! Get into position 💪', sub: '', tone: 'info', mood: 'cheer', progress: 0 }
+      ? exercise.kind === 'monitor' && e.ctx.postureBaseline === undefined
+        ? { text: "Sit up tall! I'm saving this as your good posture 🎯", sub: 'Ears over shoulders, chest open', tone: 'info', mood: 'cheer', progress: 0 }
+        : { text: 'Here we go! Get into position 💪', sub: '', tone: 'info', mood: 'cheer', progress: 0 }
       : e.resting
         ? { text: 'Great set! Shake it out and breathe.', sub: `Next: set ${e.currentSet + 1} of ${settings.sets}`, tone: 'good', mood: 'proud', progress: 0 }
         : needsCalibration
-          ? { text: 'Sit up tall, then tap me to save your good posture 🎯', sub: 'Tap here to calibrate', tone: 'info', mood: 'coaching', progress: 0, onPress: calibrate }
+          ? { text: "Sit up tall and press Start. I'll save it as your good posture 🎯", sub: 'Or tap here to save it now', tone: 'info', mood: 'coaching', progress: 0, onPress: calibrate }
           : !e.counting
             ? {
                 text: bubble?.text ?? framing.hint,
@@ -613,7 +686,7 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
   return (
     <SafeAreaView style={s.screen} edges={['top', 'bottom']}>
       <View style={s.stage} onLayout={(ev) => setView({ w: ev.nativeEvent.layout.width, h: ev.nativeEvent.layout.height })}>
-        <PoseCamera facing={facing} isActive={appActive && !closing} onPose={onPose} />
+        <PoseCamera facing={facing} isActive={appActive && !closing} onPose={onPose} maxFps={desk ? DESK_FPS : undefined} />
         {!e.counting && !e.resting && !e.hasProgress && countdown === 0 && (
           <SetupGhost width={view.w} height={view.h} view={exercise.view ?? 'full'} facing={exercise.facing ?? 'any'} ok={framing.ok} />
         )}
@@ -767,12 +840,60 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
             onPress={toggleStart}
             disabled={e.resting || countdown > 0}
           />
+          {exercise.kind === 'monitor' && (
+            <Button variant="outline" icon="monitor-dashboard" sublabel="Desk" accessibilityLabel="Desk mode: dark, silent and battery friendly" onPress={() => setDeskSheet(true)} />
+          )}
           <Button variant="outline" icon="flag-checkered" sublabel="Finish" accessibilityLabel="Finish and save" onPress={finish} />
           <Button variant="outline" icon="dots-horizontal" sublabel="More" accessibilityLabel="More options" onPress={() => setMenuOpen(true)} />
         </View>
       </View>
 
       <toast.Toast bottom={200} />
+
+      <Sheet visible={deskSheet} onClose={() => setDeskSheet(false)}>
+        <View style={{ gap: 12 }}>
+          <Text style={s.menuLabel}>Desk mode</Text>
+          {DESK_TIPS.map((t) => (
+            <View key={t.text} style={s.placeRow}>
+              <View style={s.placeIcon}>
+                <MaterialCommunityIcons name={t.icon} size={22} color={C.link} />
+              </View>
+              <Text style={[s.cueText, { flex: 1 }]}>{t.text}</Text>
+            </View>
+          ))}
+          <Text style={s.placeTitle}>How long?</Text>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            {[30, 60, 120].map((m) => (
+              <Chip key={m} label={m < 60 ? `${m} min` : `${m / 60} h`} selected={deskMinutes === m} onPress={() => setDeskMinutes(m)} accessibilityLabel={`${m} minutes`} />
+            ))}
+          </View>
+          <Button
+            label="Start desk mode"
+            icon="monitor-dashboard"
+            onPress={() => {
+              setDeskSheet(false);
+              setDesk(true);
+              if (!engine.counting && !engine.resting && countdown === 0) toggleStart();
+            }}
+          />
+        </View>
+      </Sheet>
+
+      {desk && <StatusBar hidden />}
+      {desk && (
+        <Pressable
+          style={s.desk}
+          onPress={() => setDesk(false)}
+          accessibilityRole="button"
+          accessibilityLabel={`Desk mode. ${deskStatus.label}. Tap to exit desk mode`}
+        >
+          <View style={[s.deskDot, { backgroundColor: deskStatus.color }]} />
+          <Text style={[s.deskStatus, { color: deskStatus.color }]}>{deskStatus.label}</Text>
+          <Text style={[s.deskTime, tabular]}>{e.setProgress}</Text>
+          {e.goodPercent != null && <Text style={s.deskSub}>{e.goodPercent}% good posture</Text>}
+          <Text style={s.deskHint}>Keep Pip Coach open. Android pauses the camera if you leave the app.{'\n'}Tap anywhere to exit desk mode.</Text>
+        </Pressable>
+      )}
 
       <Sheet visible={menuOpen} onClose={() => setMenuOpen(false)}>
         <View style={{ gap: 4 }}>
@@ -1041,6 +1162,12 @@ const s = themed(() => StyleSheet.create({
   demoBtnText: { color: C.link, fontSize: 11, fontWeight: '800' },
   cueRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   placeRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  desk: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#000000', alignItems: 'center', justifyContent: 'center', gap: 10, padding: 32 },
+  deskDot: { width: 14, height: 14, borderRadius: 7 },
+  deskStatus: { fontSize: 30, fontWeight: '900' },
+  deskTime: { color: '#6E6E6E', fontSize: 20, fontWeight: '800' },
+  deskSub: { color: '#6E6E6E', fontSize: 15, fontWeight: '700' },
+  deskHint: { position: 'absolute', bottom: 48, left: 32, right: 32, color: '#4A4A4A', fontSize: 13, lineHeight: 19, textAlign: 'center' },
   placeIcon: { width: 42, height: 42, borderRadius: 21, backgroundColor: C.panel2, alignItems: 'center', justifyContent: 'center' },
   placeTitle: { color: C.text, fontSize: 15, fontWeight: '800' },
   cueText: { flex: 1, color: C.text, fontSize: 14, lineHeight: 20 },
