@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import React, { useEffect, useState } from 'react';
+import { FeedbackSheet } from '../components/FeedbackSheet';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -22,6 +23,7 @@ export function ProfileScreen() {
   const nav = useNav();
   const { profile } = nav;
   const [history, setHistory] = useState<SessionRecord[]>([]);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const user = useUser();
 
   useEffect(() => {
@@ -165,7 +167,14 @@ export function ProfileScreen() {
             />
           </Card>
         </FadeSlideIn>
+
+        <FadeSlideIn delay={260}>
+          <Card style={s.menu}>
+            <MenuRow icon="message-draw" label="Send feedback" hint="Report a bug or share an idea. It really helps!" onPress={() => setFeedbackOpen(true)} />
+          </Card>
+        </FadeSlideIn>
       </ScrollView>
+      <FeedbackSheet visible={feedbackOpen} onClose={() => setFeedbackOpen(false)} where="profile" initialKind="idea" />
 
     </SafeAreaView>
   );

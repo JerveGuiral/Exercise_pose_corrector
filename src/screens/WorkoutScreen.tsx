@@ -16,6 +16,7 @@ import { MIN_QUALITY, SetupDebouncer, setupCheck } from '../core/setup';
 import { TALK_HINT, TALK_LABEL, TALK_LEVELS } from '../core/talk';
 import { SetupGhost } from '../camera/SetupGhost';
 import { DemoCard } from '../components/DemoCard';
+import { FeedbackSheet } from '../components/FeedbackSheet';
 import type { VoiceCommand } from '../core/voice';
 import { useVoiceCommands } from '../services/voice';
 import { HANDS_UP_PAUSE_MS, HandsUpDetector, StillnessDetector } from '../core/gestures';
@@ -111,6 +112,7 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
   const [demoOpen, setDemoOpen] = useState(false);
   /** Phone placement tips, shown once before the first camera workout (and from the ⋯ menu). */
   const [placeOpen, setPlaceOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   useEffect(() => {
     loadFlag('placement')
       .then((seen) => {
@@ -408,7 +410,7 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
     if (!gestureAllowed) hands.reset();
 
     // No hands-free start while a sheet (tips, demo, menu) is covering the camera.
-    if (settings.autoStart && !engine.counting && !engine.hasProgress && !starting.current && !placeOpen && !demoOpen && !menuOpen) {
+    if (settings.autoStart && !engine.counting && !engine.hasProgress && !starting.current && !placeOpen && !demoOpen && !menuOpen && !feedbackOpen) {
       if (still.update(engine.points, engine.positioned && fr.ok, dt)) toggleStart();
     }
   };
@@ -823,6 +825,16 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
             }}
           />
           <MenuItem
+            icon="bug-outline"
+            label="Report a problem"
+            hint="Wrong count, tracking or anything odd"
+            onPress={() => {
+              setMenuOpen(false);
+              if (engine.counting) engine.pause();
+              setFeedbackOpen(true);
+            }}
+          />
+          <MenuItem
             icon="restart"
             label="Start over"
             hint="Clears reps and score for this session"
@@ -835,6 +847,12 @@ export function WorkoutScreen({ exerciseId, run }: { exerciseId: string; run?: R
           />
         </View>
       </Sheet>
+
+      <FeedbackSheet
+        visible={feedbackOpen}
+        onClose={() => setFeedbackOpen(false)}
+        where={`workout:${exercise.id} reps=${e.reps} quality=${e.quality.toFixed(2)} seen=${e.ctx.seen ?? '?'} camera=${facing}`}
+      />
 
       <Sheet visible={placeOpen} onClose={closePlacement}>
         <View style={{ gap: 12 }}>

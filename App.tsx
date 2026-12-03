@@ -9,7 +9,7 @@ import {
 } from '@expo-google-fonts/nunito';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, Alert, Animated, Easing, Linking, View, useColorScheme } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Alert, Animated, Easing, Linking, StyleSheet, View, useColorScheme } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { DEFAULT_PROFILE, DEFAULT_SETTINGS, type UserProfile, type WorkoutSettings } from './src/core/models';
@@ -37,11 +37,18 @@ import { SummaryScreen } from './src/screens/SummaryScreen';
 import { WorkoutScreen } from './src/screens/WorkoutScreen';
 import { signInFromLink, syncNow } from './src/services/cloud';
 import { applyRestored } from './src/services/cloudApply';
+import { flushFeedback, installCrashHandler, reportError } from './src/services/feedback';
+import { Mascot } from './src/components/Mascot';
+import { Text } from './src/components/Text';
+import { Button } from './src/components/ui';
 import { loadGifts } from './src/services/gifts';
 import { setPipLook } from './src/services/pip';
 import { onReminderTap, refreshStreakSaver } from './src/services/reminders';
 import { loadHistory, loadOnboarded, loadProfile, loadReminders, loadSettings, saveProfile, saveReminders, saveSettings } from './src/services/storage';
 import { C, applyTheme, prefersReducedMotion, setReducedMotion, themeMode, themeVersion } from './src/theme';
+
+// Save a report for any uncaught error, as early as possible (sent on the next launch).
+installCrashHandler();
 
 type Boot = { settings: WorkoutSettings; profile: UserProfile; reminders: ReminderPrefs; onboarded: boolean };
 
@@ -75,6 +82,8 @@ export default function App() {
     ]).then(([settings, profile, reminders, onboarded]) => {
       setPipLook(profile.look);
       setBoot({ settings, profile, reminders, onboarded });
+      // Send feedback and crash reports saved earlier (offline or from a crash).
+      flushFeedback().catch(() => {});
       // Keep tonight's streak reminder in step with what was done today.
       loadHistory()
         .then((h) => refreshStreakSaver(reminders, h))
@@ -171,7 +180,11 @@ function Router() {
   // animation picks it up (navigation state lives above this, so you stay on the same screen).
   return (
     <View key={`${themeVersion()}-${prefersReducedMotion()}`} style={{ flex: 1, backgroundColor: C.bg }}>
-      <ScreenIn key={routeKey(route)}>{screenFor(route)}</ScreenIn>
+      <ScreenIn key={routeKey(route)}>
+        <ScreenBoundary where={route.name} onHome={() => reset([{ name: 'home' }])}>
+          {screenFor(route)}
+        </ScreenBoundary>
+      </ScreenIn>
       {TAB_ROUTES.has(route.name) && <BottomNav active={route.name as TabRoute} />}
     </View>
   );
@@ -191,6 +204,41 @@ function routeKey(r: Route): number {
   }
   return k;
 }
+
+/**
+ * If a screen crashes, show a friendly message instead of closing the app, and send a report.
+ * Each screen gets its own boundary, so going home starts fresh.
+ */
+class ScreenBoundary extends React.Component<{ where: string; onHome: () => void; children: React.ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: unknown, info: React.ErrorInfo) {
+    const stack = (info.componentStack ?? '').split('\n').slice(0, 4).join(' ').trim();
+    reportError(error, stack ? `${this.props.where} ${stack}` : this.props.where);
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <View style={crashStyle.wrap}>
+        <Mascot size={96} mood="coaching" />
+        <Text style={crashStyle.title}>Oops, something went wrong</Text>
+        <Text style={crashStyle.text}>Pip sent a report so it can be fixed. Your progress is safe.</Text>
+        <Button label="Back to Today" icon="home" onPress={this.props.onHome} />
+      </View>
+    );
+  }
+}
+
+const crashStyle = StyleSheet.create({
+  wrap: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 32 },
+  title: { fontSize: 20, fontWeight: '900', textAlign: 'center' },
+  text: { fontSize: 15, lineHeight: 22, textAlign: 'center', opacity: 0.75 },
+});
 
 function ScreenIn({ children }: { children: React.ReactNode }) {
   const v = useRef(new Animated.Value(prefersReducedMotion() ? 1 : 0)).current;

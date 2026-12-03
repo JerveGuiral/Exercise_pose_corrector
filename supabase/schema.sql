@@ -180,3 +180,27 @@ alter table public.scans enable row level security;
 drop policy if exists "own scans" on public.scans;
 create policy "own scans" on public.scans
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- ---------------------------------------------------------------- feedback & crash reports
+-- Testers send feedback and the app sends crash reports here. Anyone (signed in or not) may
+-- insert; nobody can read through the API. Read them in the Supabase dashboard (Table editor).
+create table if not exists public.feedback (
+  id bigint generated always as identity primary key,
+  created_at timestamptz not null default now(),
+  user_id uuid default auth.uid() references auth.users (id) on delete set null,
+  kind text not null check (kind in ('bug', 'idea', 'other', 'crash')),
+  message text not null check (char_length(message) between 1 and 4000),
+  rating smallint check (rating between 1 and 5),
+  app_version text check (char_length(app_version) <= 40),
+  context jsonb not null default '{}'::jsonb check (pg_column_size(context) <= 16000)
+);
+
+alter table public.feedback enable row level security;
+
+drop policy if exists "anyone can send feedback" on public.feedback;
+create policy "anyone can send feedback" on public.feedback
+  for insert to anon, authenticated
+  with check (user_id is null or user_id = auth.uid());
+
+revoke all on public.feedback from anon, authenticated;
+grant insert on public.feedback to anon, authenticated;

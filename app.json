@@ -3,7 +3,7 @@
     "name": "Pip Coach",
     "slug": "posture-corrector",
     "scheme": "pipcoach",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "backgroundColor": "#F6F4FF",
@@ -30,7 +30,7 @@
         "android.permission.CAMERA",
         "android.permission.POST_NOTIFICATIONS"
       ],
-      "versionCode": 2
+      "versionCode": 3
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -40,7 +40,15 @@
         "expo-build-properties",
         {
           "android": {
-            "minSdkVersion": 26
+            "minSdkVersion": 26,
+            "packagingOptions": {
+              "pickFirst": [
+                "**/libVisionCamera.so",
+                "**/libNitroModules.so",
+                "**/libNitroImage.so",
+                "**/libworklets.so"
+              ]
+            }
           }
         }
       ],
@@ -70,7 +78,8 @@
           ]
         }
       ],
-      "./plugins/withReleaseSigning"
+      "./plugins/withReleaseSigning",
+      "./plugins/withShortNativeBuildPath"
     ]
   }
 }
